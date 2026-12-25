@@ -45,7 +45,7 @@ jobs:
           dts = open('/tmp/g1715v5.check.dts', encoding='utf-8').read()
           checks = {
               'compatible zte,g1715v5': '"zte,g1715v5"' in dts,
-              'board_info_id 0x5d': bool(re.search(r'board-info-id\s*=\s*<0x5d>', dts)),
+              'board_info_id 0x5d': bool(re.search(r'board[_-]info[_-]id\s*=\s*<0x5d>', dts)),
               'kernel @0x1700000 16M': bool(re.search(r'label = "kernel";\s*reg = <0x1700000 0x1000000>', dts)),
               'ubi @0x2700000 ending 0xf500000': bool(re.search(r'label = "ubi";\s*reg = <0x2700000 0xce00000>', dts)),
               'GN25L95_datas RO guard': bool(re.search(r'label = "GN25L95_datas";\s*reg = <0xf500000 0x100000>', dts)),
