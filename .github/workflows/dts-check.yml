@@ -20,43 +20,26 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq device-tree-compiler gcc
 
-      - name: Fetch ZWRT build tree and U-Boot DTS framework
+      - name: Fetch ZWRT U-Boot DTS framework
         run: |
           set -euo pipefail
-          git clone --quiet --depth 1 https://github.com/fxfall/ZWRT.git zwrt
-          git -C zwrt fetch --quiet --depth 1 origin f12059ad47530a5c5143e840709e780cfb5a37b4
-          git -C zwrt checkout --quiet FETCH_HEAD
           git clone --quiet --depth 1 https://github.com/1948067484/zwrt-uboot.git uboot
           git -C uboot fetch --quiet --depth 1 origin f4149f457661bd02989857a552e2c82122a0863d
           git -C uboot checkout --quiet FETCH_HEAD
-          test -f zwrt/target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-xgpon-onu.dtsi
           test -f uboot/tools/zwrt_zte/dts/zx279133-xgpon-onu.dtsi
           test -f uboot/tools/zwrt_zte/include/dt-bindings/gpio/gpio.h
 
-      - name: Compile against fxfall/ZWRT build tree
+      - name: Preprocess and compile DTS with dtc
         run: |
           set -euo pipefail
           cpp -nostdinc -undef -D__DTS__ -x assembler-with-cpp \
-            -I include \
-            -I uboot/tools/zwrt_zte/include \
-            -I zwrt/target/linux/zte/files/arch/arm64/boot/dts/zte \
-            target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-cmcc-g1715v5.dts \
-            -o /tmp/g1715v5-zwrt.dts
-          dtc -I dts -O dtb -o /tmp/g1715v5-zwrt.dtb /tmp/g1715v5-zwrt.dts
-          dtc -I dtb -O dts -o /tmp/g1715v5.check.dts /tmp/g1715v5-zwrt.dtb
-          ls -l /tmp/g1715v5-zwrt.dtb
-
-      - name: Compile against zwrt-uboot DTS library
-        run: |
-          set -euo pipefail
-          cpp -nostdinc -undef -D__DTS__ -x assembler-with-cpp \
-            -I include \
             -I uboot/tools/zwrt_zte/include \
             -I uboot/tools/zwrt_zte/dts \
             target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-cmcc-g1715v5.dts \
-            -o /tmp/g1715v5-uboot.dts
-          dtc -I dts -O dtb -o /tmp/g1715v5-uboot.dtb /tmp/g1715v5-uboot.dts
-          ls -l /tmp/g1715v5-uboot.dtb
+            -o /tmp/g1715v5.dts
+          dtc -I dts -O dtb -o /tmp/g1715v5.dtb /tmp/g1715v5.dts
+          dtc -I dtb -O dts -o /tmp/g1715v5.check.dts /tmp/g1715v5.dtb
+          ls -l /tmp/g1715v5.dtb
 
       - name: Verify board invariants
         run: |
