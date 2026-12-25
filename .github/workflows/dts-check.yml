@@ -3,7 +3,7 @@ name: DTS compile check
 on:
   push:
     paths:
-      - 'dts/**'
+      - 'target/linux/zte/files/arch/arm64/boot/dts/**'
       - '.github/workflows/dts-check.yml'
   pull_request:
   workflow_dispatch:
@@ -11,6 +11,18 @@ on:
 jobs:
   dts-check:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: fxfall-ZWRT-build-tree
+            repo: https://github.com/fxfall/ZWRT.git
+            ref: f12059ad47530a5c5143e840709e780cfb5a37b4
+            include: target/linux/zte/files/arch/arm64/boot/dts/zte
+          - name: zwrt-uboot-dts-library
+            repo: https://github.com/1948067484/zwrt-uboot.git
+            ref: f4149f457661bd02989857a552e2c82122a0863d
+            include: tools/zwrt_zte/dts
     steps:
       - name: Checkout G1715V5 port
         uses: actions/checkout@v4
@@ -20,20 +32,22 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq device-tree-compiler gcc
 
-      - name: Fetch upstream ZWRT DTS framework
+      - name: Fetch DTS framework (${{ matrix.name }})
         run: |
-          git clone --quiet https://github.com/1948067484/zwrt-uboot.git upstream
-          git -C upstream fetch --quiet --depth 1 origin f4149f457661bd02989857a552e2c82122a0863d
-          git -C upstream checkout --quiet FETCH_HEAD
-          test -d upstream/tools/zwrt_zte/include/dt-bindings
-          test -f upstream/tools/zwrt_zte/dts/zx279133-xgpon-onu.dtsi
+          git clone --quiet --depth 1 "${{ matrix.repo }}" fw
+          git -C fw fetch --quiet --depth 1 origin "${{ matrix.ref }}"
+          git -C fw checkout --quiet FETCH_HEAD
+          test -f "${{ matrix.include }}/zx279133-xgpon-onu.dtsi"
 
       - name: Preprocess and compile DTS with dtc
         run: |
           cpp -nostdinc -undef -D__DTS__ -x assembler-with-cpp \
-            -I upstream/tools/zwrt_zte/include \
-            -I upstream/tools/zwrt_zte/dts \
-            dts/zx279133-cmcc-g1715v5.dts -o /tmp/g1715v5.dts
+            -I fw/target/linux/generic/files/include \
+            -I fw/target/linux/zte/files/arch/arm64/boot/dts/zte \
+            -I fw/tools/zwrt_zte/include \
+            -I ${{ matrix.include }} \
+            target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-cmcc-g1715v5.dts \
+            -o /tmp/g1715v5.dts
           dtc -I dts -O dtb -o /tmp/g1715v5.dtb /tmp/g1715v5.dts
           dtc -I dtb -O dts -o /tmp/g1715v5.check.dts /tmp/g1715v5.dtb
           ls -l /tmp/g1715v5.dtb
@@ -54,7 +68,7 @@ jobs:
               'PON + LOS LEDs': 'led-pon' in dts and 'led-los' in dts,
               'no LAN LED nodes': 'led-lan' not in dts.lower(),
               '2.5G PHY reset-gpios': 'reset-gpios' in dts,
-              'PON TX deferred': 'zte,defer-tx-until-configured' in dts,
+              'PON TX deferred': 'txp-gpios' not in dts,
           }
           for name, ok in checks.items():
               print(('PASS' if ok else 'FAIL'), name)

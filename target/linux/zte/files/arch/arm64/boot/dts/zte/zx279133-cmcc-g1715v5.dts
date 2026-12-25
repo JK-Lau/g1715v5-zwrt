@@ -76,6 +76,54 @@
 		};
 	};
 
+	/* Two independent front-panel buttons (RESET + WPS).
+	 * RESET = GPIO0 active-low: TTL `zwrtkey watch` saw 1->0->1 on
+	 * dedicated RESET-only press and during a 10s long-press (console
+	 * stayed alive => pure GPIO button, not a hard reset line).
+	 * WPS_SW = global GPIO53 (gpio1.21), active-low per stock
+	 * g1715v5_GpioInfoTbl; ZWRT U-Boot's DI watch did not see a
+	 * transition on it (likely needs direction/mux setup by the OEM
+	 * driver), so verify under Linux gpio-keys before relying on it.
+	 * No LAN LED and no power LED: GpioInfoTbl has LED_PON / LED_LOS
+	 * only and no LED_LAN1..4, matching the physical board. */
+	keys {
+		compatible = "gpio-keys";
+
+		button-reset {
+			label = "reset";
+			linux,code = <KEY_RESTART>;
+			gpios = <&gpio0 0 GPIO_ACTIVE_LOW>;
+			debounce-interval = <60>;
+		};
+
+		button-wps {
+			label = "wps";
+			linux,code = <KEY_WPS_BUTTON>;
+			gpios = <&gpio1 21 GPIO_ACTIVE_LOW>;
+			debounce-interval = <60>;
+		};
+	};
+
+	/* Front-panel status LEDs from stock g1715v5_GpioInfoTbl:
+	 * LED_PON = gpio27 active-low, LED_LOS = gpio26 active-high.
+	 * No LAN / power LEDs are populated on G1715V5. Keep led-los name
+	 * unchanged: zte-pond matches ".../led-los" by node name. */
+	leds {
+		compatible = "gpio-leds";
+
+		led-pon {
+			label = "pon";
+			gpios = <&gpio0 27 GPIO_ACTIVE_LOW>;
+			default-state = "off";
+		};
+
+		led-los {
+			label = "los";
+			gpios = <&gpio0 26 GPIO_ACTIVE_HIGH>;
+			default-state = "off";
+		};
+	};
+
 	soc {
 		/*
 		 * Hardware metadata for zte-pon-tools.
@@ -86,58 +134,6 @@
 			board_info_id = <0x5d>;
 			board_info_name = "G1715V5";
 			outerphy_desc_name = "", "phy_RTL8226", "";
-		};
-
-		/* Two independent front-panel buttons (RESET + WPS).
-		 * RESET = GPIO0 active-low: TTL `zwrtkey watch` saw 1->0->1 on
-		 * dedicated RESET-only press and during a 10s long-press (console
-		 * stayed alive => pure GPIO button, not a hard reset line).
-		 * WPS_SW = global GPIO53 (gpio1.21), active-low per stock
-		 * g1715v5_GpioInfoTbl; ZWRT U-Boot's DI watch did not see a
-		 * transition on it (likely needs direction/mux setup by the OEM
-		 * driver), so verify under Linux gpio-keys before relying on it.
-		 * Also mirror RESET/WPS in U-Boot BOARD_KEY_COUNT / BOARD_GPIO_KEYS.
-		 * No LAN LED and no power LED: GpioInfoTbl has LED_PON / LED_LOS
-		 * only and no LED_LAN1..4, matching the physical board. */
-		keys: gpio-keys {
-			compatible = "gpio-keys";
-			#address-cells = <1>;
-			#size-cells = <0>;
-			status = "okay";
-
-			button-reset {
-				label = "Reset";
-				linux,code = <KEY_RESTART>;
-				gpios = <&gpio0 0 GPIO_ACTIVE_LOW>;
-				debounce-interval = <60>;
-			};
-
-			button-wps {
-				label = "WPS";
-				linux,code = <KEY_WPS_BUTTON>;
-				gpios = <&gpio1 21 GPIO_ACTIVE_LOW>;
-				debounce-interval = <60>;
-			};
-		};
-
-		/* Front-panel status LEDs from stock g1715v5_GpioInfoTbl:
-		 * LED_PON = gpio27 active-low, LED_LOS = gpio26 active-high.
-		 * No LAN / power LEDs are populated on G1715V5. */
-		leds {
-			compatible = "gpio-leds";
-			status = "okay";
-
-			led-pon {
-				label = "pon";
-				gpios = <&gpio0 27 GPIO_ACTIVE_LOW>;
-				default-state = "off";
-			};
-
-			led-los {
-				label = "los";
-				gpios = <&gpio0 26 GPIO_ACTIVE_HIGH>;
-				default-state = "off";
-			};
 		};
 	};
 };
@@ -204,9 +200,8 @@
 &pon_port {
 	/* Stock GPIOs: PON_BEN=&gpio0 31(H), RX_OP_SD=&gpio1 1(H),
 	 * OP_TXPOWER_ON=&gpio0 6(H), BOB_POWER_CTRL=&gpio0 4(H).
-	 * Keep txp-gpios / opsd-gpios / zte,gpon-serdes-a0 deferred until
-	 * optical TX polarity and BOSA I2C pads are verified on hardware. */
-	zte,defer-tx-until-configured;
+	 * txp-gpios / opsd-gpios are omitted until optical TX polarity and
+	 * BOSA I2C pads are verified with a power meter on hardware. */
 };
 
 &pcie0 {

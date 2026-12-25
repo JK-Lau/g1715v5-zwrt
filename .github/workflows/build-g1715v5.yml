@@ -1,0 +1,169 @@
+name: Build ZWRT for ZTE/CMCC G1715V5
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: g1715v5-zwrt-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  # fxfall/ZWRT upstream mainline (ZFP V4.0, Linux 7.3.9), pinned for
+  # reproducible builds.
+  UPSTREAM_REPO: https://github.com/fxfall/ZWRT.git
+  UPSTREAM_SHA: f12059ad47530a5c5143e840709e780cfb5a37b4
+
+jobs:
+  build:
+    name: Build cmcc_g1715v5 on fxfall/ZWRT mainline
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Checkout G1715V5 adaptation files
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Free runner disk space
+        run: |
+          set -euo pipefail
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL
+          sudo apt-get clean
+          df -h .
+          free -h
+
+      - name: Install build dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y \
+            ack antlr3 asciidoc autoconf automake autopoint binutils bison build-essential \
+            bzip2 ccache clang cmake cpio curl device-tree-compiler file flex gawk gettext \
+            git gnutls-dev gperf haveged help2man intltool kmod libelf-dev libglib2.0-dev \
+            libgmp3-dev libltdl-dev libmpc-dev libmpfr-dev libncurses-dev libpython3-dev \
+            libreadline-dev libssl-dev libtool libyaml-dev libz-dev lld llvm mkisofs \
+            ninja-build openssl p7zip p7zip-full patch pkgconf python3 python3-nacl \
+            libjson-c-dev python3-pip python3-ply python3-docutils python3-pyelftools \
+            qemu-utils re2c rsync scons squashfs-tools subversion swig texinfo uglifyjs \
+            upx-ucl unzip wget xmlto xxd xz-utils zlib1g-dev zstd
+
+      - name: Install Go bootstrap SDK
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.6'
+          cache: false
+
+      - name: Clone pinned upstream source
+        run: |
+          set -euo pipefail
+          ok=0
+          for attempt in 1 2 3; do
+            rm -rf zwrt
+            echo "Clone attempt $attempt/3"
+            if git clone "$UPSTREAM_REPO" zwrt; then
+              cd zwrt
+              if git checkout --detach "$UPSTREAM_SHA"; then
+                test "$(git rev-parse HEAD)" = "$UPSTREAM_SHA"
+                echo "Upstream commit: $(git rev-parse HEAD)"
+                ok=1
+                break
+              fi
+              cd ..
+            fi
+            sleep 5
+          done
+          test "$ok" -eq 1 || { echo "::error::Failed to clone pinned upstream after 3 attempts"; exit 1; }
+
+      - name: Inject G1715V5 DTS, profile and defconfig
+        run: |
+          set -euo pipefail
+          # fxfall v4.0 auto-loads these two paths via wildcard includes,
+          # so no Config.in / .mk registration edits are needed.
+          cp target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-cmcc-g1715v5.dts \
+             zwrt/target/linux/zte/files/arch/arm64/boot/dts/zte/
+          cp target/linux/zte/image/boards/community/cmcc_g1715v5.mk \
+             zwrt/target/linux/zte/image/boards/community/
+          cp configs/cmcc-g1715v5.defconfig zwrt/.config.seed
+          cd zwrt
+          printf 'CONFIG_GOLANG_EXTERNAL_BOOTSTRAP_ROOT="%s"\n' "$(go env GOROOT)" >> .config.seed
+          grep -n 'cmcc_g1715v5' target/linux/zte/image/boards/community/cmcc_g1715v5.mk
+          test -f target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-cmcc-g1715v5.dts
+
+      - name: Init feeds
+        working-directory: zwrt
+        run: |
+          set -euo pipefail
+          rustup target add aarch64-unknown-linux-musl
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
+      - name: Configure single G1715V5 profile
+        working-directory: zwrt
+        run: |
+          set -euo pipefail
+          cp .config.seed .config
+          make defconfig
+
+          echo "Relevant .config keys:"
+          grep -E 'CONFIG_HAVE_DOT_CONFIG|cmcc_g1715v5|CONFIG_TARGET_ROOTFS_INITRAMFS|CONFIG_USE_APK' .config | head -30 || true
+
+          dev_count=$(grep -cE '^CONFIG_TARGET(_DEVICE)?_zte_zx279133_DEVICE_cmcc_g1715v5=y$' .config || true)
+          all_dev_count=$(grep -cE '^CONFIG_TARGET(_DEVICE)?_zte_zx279133_DEVICE_.*=y$' .config || true)
+          test "$dev_count" -eq 1 || { echo "::error::G1715V5 device selector missing (dev_count=$dev_count)"; exit 1; }
+          test "$all_dev_count" -eq 1 || { echo "::error::Expected exactly one zx279133 device (got $all_dev_count)"; exit 1; }
+          grep -Fxq 'CONFIG_TARGET_ROOTFS_INITRAMFS=y' .config || { echo "::error::INITRAMFS not enabled"; exit 1; }
+          grep -Fxq 'CONFIG_TARGET_ROOTFS_INITRAMFS_SEPARATE=y' .config || { echo "::error::INITRAMFS_SEPARATE not enabled"; exit 1; }
+          echo "Validated .config keys: single G1715V5 device, initramfs"
+
+      - name: Verify upstream kernel patch stack is clean (0-offset / 0-fuzz)
+        working-directory: zwrt
+        run: |
+          set -euo pipefail
+          make target/linux/clean
+          make target/linux/prepare QUILT= V=s 2>&1 | tee /tmp/prepare.log
+          if grep -E 'Hunk #[0-9]+ FAILED|[0-9]+ offset|fuzz' /tmp/prepare.log; then
+            echo "::error::Upstream kernel patch stack has offset/fuzz/hunk failures"
+            exit 1
+          fi
+          echo "PASS: kernel patches applied with no offset/fuzz"
+
+      - name: Download sources
+        working-directory: zwrt
+        run: make -j4 download
+
+      - name: Build initramfs and sysupgrade images
+        working-directory: zwrt
+        run: |
+          set -euo pipefail
+          jobs=$(nproc)
+          if (( jobs > 4 )); then jobs=4; fi
+          ram_jobs=$(awk '/^MemTotal:/ {print int($2 / 2200000)}' /proc/meminfo)
+          if (( jobs > ram_jobs )); then jobs=$ram_jobs; fi
+          if (( jobs < 1 )); then jobs=1; fi
+          make -j"$jobs" || make -j1 V=s
+          ls -lh bin/targets/zte/zx279133/
+
+      - name: Stage images with checksums
+        run: |
+          set -euo pipefail
+          cd zwrt/bin/targets/zte/zx279133
+          find . -maxdepth 1 -type f ! -name 'SHA256SUMS.txt' -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS.txt
+          ls -lh .
+          echo '--- G1715V5 image candidates ---'
+          ls -lh *cmcc_g1715v5* 2>/dev/null || true
+
+      - name: Upload firmware artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ZWRT-G1715V5-fxfall
+          path: zwrt/bin/targets/zte/zx279133/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 90
