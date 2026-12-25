@@ -1,0 +1,24 @@
+name             |    num    |   gpio    |   valid
+---------------------------
+LED_PON                 09          27          00
+LED_LOS                 10          26          01
+VID6                    11          44          01
+VID7                    12          41          00
+VID0                    13          63          00
+VID1                    14          65          00
+VID2                    15          45          01
+VID5                    18          46          00
+VID4                    19          42          01
+VID3                    20          43          01
+PHY_RST                 49          16          00
+NFC_RST                 169         25          01
+ZIGBEE_RST              174         37          00
+ZIGBEE_UPGRADE_FW       173         23          00
+WLAN_RESET              66          38          00
+POWER_VCC3V3_CTRL       170         18          01
+OP_TXPOWER_ON           25          06          01
+RX_OP_SD                24          33          01
+PON_BEN                 56          31          01
+BOB_POWER_CTRL          164         04          01
+KEY_RESTORE             17          00          00
+WPS_SW                  31          53          00

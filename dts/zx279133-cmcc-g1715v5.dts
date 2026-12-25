@@ -1,0 +1,341 @@
+// SPDX-License-Identifier: GPL-2.0-only OR BSD-2-Clause
+/*
+ * Device Tree draft for ZTE/CMCC G1715V5 (ZX279133 FTTR GPON ONU, vid=93).
+ *
+ * Evidence collected read-only from the live stock device (CMCC_G1715V5_5p4,
+ * Linux 5.4.196, U-Boot V3.0.2P1N2, bootargs vid=93):
+ *  - SoC     : ZTE ZX279133, dual Cortex-A53, 512 MiB DDR @ 0x80000000
+ *  - SPI-NAND: S35ML02G300 256 MiB, 2048 B page / 128 KiB erase / 128 B OOB
+ *              spi-chipselect = <3 0x2c 0x20000000> (matches zx279133.dtsi)
+ *  - Wi-Fi 7 : QCN9274 on PCIe0, PCI ID 17cb:1109 (cnss_pci / ath12k)
+ *  - Ethernet: 2.5GbE lan1 via XMAC0/XPCS0/UNI-SerDes + RTL8226B/RTL8221B
+ *              at MDIO0 addr 1 (stock modules zx279051 + rlt8226b);
+ *              1x 1GbE lan2 on internal SMAC1, MDIO0 PHY 0xb (physical board
+ *              has only ONE 1GbE RJ45 port, confirmed by the board owner;
+ *              MDIO0 0xb/0xc/0xd are SoC internal PHY channels, of which
+ *              only 0xb is wired out — do NOT enable lan3/lan4 here).
+ *  - PON     : gpondrv / zte_gpon / zx_ponreg / optical loaded, IRQ GIC_SPI 6
+ *  - USB     : none — no USB port is populated on G1715V5; both usb2 and usb3
+ *              are explicitly disabled (overrides xgpon-onu.dtsi usb3=okay)
+ *  - Buttons : 2 independent buttons (RESET + WPS). RESET = GPIO0 active-low
+ *              (verified via TTL `zwrtkey watch`: 1->0->1, 10s long-press
+ *              stays low without hard reset). Stock bspdriver.ko GpioInfoTbl
+ *              (dumped via /dev/ledkey_m ioctl 0xb1) lists KEY_RESTORE=gpio0
+ *              and WPS_SW=gpio53 (active-low) — matching RESET exactly.
+ *  - LEDs    : no LAN / power LED; GpioInfoTbl has LED_PON=gpio27 (active-low)
+ *              and LED_LOS=gpio26 (active-high), plus VID2/3/4/6 status pads,
+ *              and NO LED_LAN1..4 entries (matches the physical board).
+ *  - Security: EL3 Secure Monitor at patch=9ff70000 (PSCI EL3-Stage2-SRAM)
+ *
+ * NAND layout (stock /proc/mtd + sysfs offsets; first 23 MiB RO):
+ *   0x00000000 3M   u-boot           (RO, chain-load target, env@0x280000)
+ *   0x00300000 2M   others           (RO)
+ *   0x00500000 2M   parameter tags   (RO)
+ *   0x00700000 2M   wlan             (RO, QCN9274 caldata)
+ *   0x00900000 8M   usercfg          (RO)
+ *   0x01100000 6M   middle           (RO)
+ *   0x01700000 .. 0x0f500000  ZWRT kernel + UBI (writable fence)
+ *   0x0f500000 1M   GN25L95_datas    (RO, optical calibration / tail BBT)
+ *
+ * GPIO map: stock bspdriver.ko's live g1715v5_GpioInfoTbl (22 entries x 264 B)
+ * was dumped read-only through /dev/ledkey_m ioctl 0xb1. Global GPIO numbers
+ * map to controller banks as gpio0=0..31, gpio1=32..63, gpio2=64..95:
+ *   KEY_RESTORE=0(L), WPS_SW=53(L); LED_PON=27(L), LED_LOS=26(H);
+ *   PHY_RST=16(L), WLAN_RESET=38(L), POWER_VCC3V3_CTRL=18(H),
+ *   OP_TXPOWER_ON=6(H), PON_BEN=31(H), RX_OP_SD=33(H),
+ *   BOB_POWER_CTRL=4(H), NFC_RST=25(H), ZIGBEE_RST=37(L),
+ *   ZIGBEE_UPGRADE_FW=23(L), VID2=45(H), VID3=43(H), VID4=42(H), VID6=44(H).
+ * Stock DT has empty /soc/keys, /soc/leds, /soc/key_maps and no
+ * /sys/class/leds: the OEM driver bit-bangs GPIOs through /dev/ledkey_m.
+ * PON TX pads are still deferred (do not enable txp-gpios without an optical
+ * power meter / TTL check to avoid dark or rogue TX).
+ */
+/dts-v1/;
+
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/leds/common.h>
+#include <dt-bindings/input/input-event-codes.h>
+#include "zx279133-xgpon-onu.dtsi"
+
+/ {
+	model = "ZTE/CMCC G1715V5";
+	compatible = "zte,g1715v5", "zte,zxhn-g1715v5",
+		     "zte,zx279133-g1715v5", "zte,zx279133";
+
+	reserved-memory {
+		/* Wi-Fi WOE DDR window (matches U-Boot ZWRT_WARM_COOKIE / WOE map). */
+		woe_ddr_reserved: buffer@93000000 {
+			reg = <0x0 0x93000000 0x0 0x02000000>;
+			no-map;
+		};
+
+		/* EL3 Secure Monitor / PSCI resident region (OEM patch=9ff70000). */
+		secmon_reserved: buffer@9ff70000 {
+			reg = <0x0 0x9ff70000 0x0 0x00090000>;
+			no-map;
+		};
+	};
+
+	soc {
+		/*
+		 * Hardware metadata for zte-pon-tools.
+		 * vid=93 = 0x5d from stock bootargs, outer PHY RTL8226B family.
+		 */
+		bdinfo@0 {
+			compatible = "zxic,zx279133-board", "zxic,zx-board";
+			board_info_id = <0x5d>;
+			board_info_name = "G1715V5";
+			outerphy_desc_name = "", "phy_RTL8226", "";
+		};
+
+		/* Two independent front-panel buttons (RESET + WPS).
+		 * RESET = GPIO0 active-low: TTL `zwrtkey watch` saw 1->0->1 on
+		 * dedicated RESET-only press and during a 10s long-press (console
+		 * stayed alive => pure GPIO button, not a hard reset line).
+		 * WPS_SW = global GPIO53 (gpio1.21), active-low per stock
+		 * g1715v5_GpioInfoTbl; ZWRT U-Boot's DI watch did not see a
+		 * transition on it (likely needs direction/mux setup by the OEM
+		 * driver), so verify under Linux gpio-keys before relying on it.
+		 * Also mirror RESET/WPS in U-Boot BOARD_KEY_COUNT / BOARD_GPIO_KEYS.
+		 * No LAN LED and no power LED: GpioInfoTbl has LED_PON / LED_LOS
+		 * only and no LED_LAN1..4, matching the physical board. */
+		keys: gpio-keys {
+			compatible = "gpio-keys";
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "okay";
+
+			button-reset {
+				label = "Reset";
+				linux,code = <KEY_RESTART>;
+				gpios = <&gpio0 0 GPIO_ACTIVE_LOW>;
+				debounce-interval = <60>;
+			};
+
+			button-wps {
+				label = "WPS";
+				linux,code = <KEY_WPS_BUTTON>;
+				gpios = <&gpio1 21 GPIO_ACTIVE_LOW>;
+				debounce-interval = <60>;
+			};
+		};
+
+		/* Front-panel status LEDs from stock g1715v5_GpioInfoTbl:
+		 * LED_PON = gpio27 active-low, LED_LOS = gpio26 active-high.
+		 * No LAN / power LEDs are populated on G1715V5. */
+		leds {
+			compatible = "gpio-leds";
+			status = "okay";
+
+			led-pon {
+				label = "pon";
+				gpios = <&gpio0 27 GPIO_ACTIVE_LOW>;
+				default-state = "off";
+			};
+
+			led-los {
+				label = "los";
+				gpios = <&gpio0 26 GPIO_ACTIVE_HIGH>;
+				default-state = "off";
+			};
+		};
+	};
+};
+
+/* Optical BOSA I2C and PON TX GPIO pads.
+ * Stock g1715v5_GpioInfoTbl gives PON/BOB control pads:
+ *   OP_TXPOWER_ON = gpio6  (active-high), PON_BEN = gpio31 (active-high),
+ *   RX_OP_SD      = gpio33 (active-high, gpio1.1),
+ *   BOB_POWER_CTRL= gpio4  (active-high).
+ * F7615TV3 uses gpio0.9/gpio0.10 for pon_i2c and gpio2.2 for txp-gpios;
+ * those pads differ from G1715V5, so keep pon_i2c / txp-gpios deferred until
+ * an optical power meter or TTL check confirms BOSA I2C pins and TX polarity
+ * (wrong BEN pad can leave TX dark or rogue).
+ */
+&pon_i2c {
+	status = "disabled";
+};
+
+&mdio0 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&mdio0_pins>;
+
+	/* 2.5GbE PHY at MDIO0 address 1 (RTL8226B / RTL8221B class, C45).
+	 * PHY_RST = global gpio16 active-low per stock GpioInfoTbl. */
+	phy_25g: ethernet-phy@1 {
+		compatible = "ethernet-phy-ieee802.3-c45";
+		reg = <0x1>;
+		reset-gpios = <&gpio0 16 GPIO_ACTIVE_LOW>;
+	};
+	/* Only phy11 @ 0xb (lan2) is wired to a RJ45 on G1715V5;
+	 * phy12/phy13 @ 0xc/0xd are disabled below. */
+};
+
+/* Unused internal GE PHY channels (not brought out on G1715V5). */
+&phy12 {
+	status = "disabled";
+};
+
+&phy13 {
+	status = "disabled";
+};
+
+&mdio1 {
+	status = "disabled";
+};
+
+&nppt {
+	label = "lan1";
+	phy-handle = <&phy_25g>;
+	/* zte,direct-multi-port, zte,primary-xmac=<0>, zte,primary-hw-port=<5>,
+	 * phy-mode="2500base-x", pcs-handle=<&xpcs0>, phys=<&uni_serdes 0>,
+	 * memory-region=<bmu,se-hash,idm>, pon_port and direct_ge_ports
+	 * are inherited from zx279133-xgpon-onu.dtsi. */
+};
+
+&direct_ge_ports {
+	/* Board has exactly ONE 1GbE RJ45: port@1 -> phy11 (MDIO0 0xb) = lan2.
+	 * MDIO scan sees phy12/phy13 as well, but no lan3/lan4 jack is populated. */
+	port@1 { label = "lan2"; };
+	port@2 { status = "disabled"; };
+	port@3 { status = "disabled"; };
+};
+
+&pon_port {
+	/* Stock GPIOs: PON_BEN=&gpio0 31(H), RX_OP_SD=&gpio1 1(H),
+	 * OP_TXPOWER_ON=&gpio0 6(H), BOB_POWER_CTRL=&gpio0 4(H).
+	 * Keep txp-gpios / opsd-gpios / zte,gpon-serdes-a0 deferred until
+	 * optical TX polarity and BOSA I2C pads are verified on hardware. */
+	zte,defer-tx-until-configured;
+};
+
+&pcie0 {
+	bus-range = <0x00 0xff>;
+	max-link-speed = <3>;
+	clocks = <&topcrm ZX279133_TOPCRM_CLK_PCIE_PCLK>,
+		 <&topcrm ZX279133_TOPCRM_CLK_PCIE_CCI_ACLK>,
+		 <&topcrm ZX279133_TOPCRM_CLK_PCIE_REF>;
+	clock-names = "pclk", "cci_aclk", "ref";
+	assigned-clocks = <&topcrm ZX279133_TOPCRM_CLK_PCIE_40M>,
+			  <&topcrm ZX279133_TOPCRM_CLK_PCIE_REF>;
+	assigned-clock-parents = <0>, <&topcrm ZX279133_TOPCRM_CLK_PCIE_40M>;
+	assigned-clock-rates = <40000000>;
+	dma-ranges = <0x42000000 0x0 0x80000000 0x0 0x80000000 0x0 0x40000000>,
+		     <0x02000000 0x0 0x19200000 0x0 0x19200000 0x0 0x10000>;
+	pinctrl-names = "default";
+	pinctrl-0 = <&pcie0_pins>;
+	status = "okay";
+
+	pcie@0,0 {
+		device_type = "pci";
+		reg = <0 0 0 0 0>;
+		#address-cells = <3>;
+		#size-cells = <2>;
+		bus-range = <0x01 0xff>;
+		ranges;
+
+		wifi@0,0 {
+			compatible = "pci17cb,1109";
+			reg = <0x10000 0 0 0 0>;
+			qcom,ath12k-dualmac-fallback;
+			qcom,ath12k-2ghz-cca-threshold = <(-30)>;
+			zte,woe-offload;
+		};
+	};
+};
+
+&msi0 {
+	status = "okay";
+};
+
+&woe {
+	memory-region = <&woe_ddr_reserved>;
+	status = "okay";
+};
+
+&spifc {
+	spi-max-frequency = <50000000>;
+	status = "okay";
+
+	flash@0 {
+		compatible = "spi-nand";
+		reg = <0>;
+		partitions-only;
+		spi-max-frequency = <50000000>;
+		spi-tx-bus-width = <1>;
+		spi-rx-bus-width = <1>;
+
+		partitions {
+			compatible = "fixed-partitions";
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			partition@0 {
+				label = "u-boot";
+				reg = <0x00000000 0x00300000>;
+				read-only;
+			};
+
+			partition@300000 {
+				label = "others";
+				reg = <0x00300000 0x00200000>;
+				read-only;
+			};
+
+			partition@500000 {
+				label = "parameter tags";
+				reg = <0x00500000 0x00200000>;
+				read-only;
+			};
+
+			partition@700000 {
+				label = "wlan";
+				reg = <0x00700000 0x00200000>;
+				read-only;
+			};
+
+			partition@900000 {
+				label = "usercfg";
+				reg = <0x00900000 0x00800000>;
+				read-only;
+			};
+
+			partition@1100000 {
+				label = "middle";
+				reg = <0x01100000 0x00600000>;
+				read-only;
+			};
+
+			/* ZWRT FIT kernel @ stock kernel1/rootfs1 offset 0x01700000. */
+			partition@1700000 {
+				label = "kernel";
+				reg = <0x01700000 0x01000000>;
+			};
+
+			/* Ends at 0x0f500000 — U-Boot BOARD_DTS_FENCE_END protects
+			 * GN25L95 optical calibration / tail BBT from 0x0f500000. */
+			partition@2700000 {
+				compatible = "linux,ubi";
+				label = "ubi";
+				reg = <0x02700000 0x0ce00000>;
+			};
+
+			partition@f500000 {
+				label = "GN25L95_datas";
+				reg = <0x0f500000 0x00100000>;
+				read-only;
+			};
+		};
+	};
+};
+
+/* No USB port on G1715V5 (confirmed by board owner).
+ * Explicitly override the inherited `&usb3 { status = "okay"; }` from
+ * zx279133-xgpon-onu.dtsi so the kernel does not register phantom HCDs. */
+&usb2 {
+	status = "disabled";
+};
+
+&usb3 {
+	status = "disabled";
+};

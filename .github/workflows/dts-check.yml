@@ -1,0 +1,63 @@
+name: DTS compile check
+
+on:
+  push:
+    paths:
+      - 'dts/**'
+      - '.github/workflows/dts-check.yml'
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  dts-check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout G1715V5 port
+        uses: actions/checkout@v4
+
+      - name: Install device-tree compiler
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq device-tree-compiler gcc
+
+      - name: Fetch upstream ZWRT DTS framework
+        run: |
+          git clone --quiet https://github.com/1948067484/zwrt-uboot.git upstream
+          git -C upstream fetch --quiet --depth 1 origin f4149f457661bd02989857a552e2c82122a0863d
+          git -C upstream checkout --quiet FETCH_HEAD
+          test -d upstream/tools/zwrt_zte/include/dt-bindings
+          test -f upstream/tools/zwrt_zte/dts/zx279133-xgpon-onu.dtsi
+
+      - name: Preprocess and compile DTS with dtc
+        run: |
+          cpp -nostdinc -undef -D__DTS__ -x assembler-with-cpp \
+            -I upstream/tools/zwrt_zte/include \
+            -I upstream/tools/zwrt_zte/dts \
+            dts/zx279133-cmcc-g1715v5.dts -o /tmp/g1715v5.dts
+          dtc -I dts -O dtb -o /tmp/g1715v5.dtb /tmp/g1715v5.dts
+          dtc -I dtb -O dts -o /tmp/g1715v5.check.dts /tmp/g1715v5.dtb
+          ls -l /tmp/g1715v5.dtb
+
+      - name: Verify board invariants
+        run: |
+          python3 - <<'PY'
+          import re
+          dts = open('/tmp/g1715v5.check.dts', encoding='utf-8').read()
+          checks = {
+              'compatible zte,g1715v5': '"zte,g1715v5"' in dts,
+              'board_info_id 0x5d': bool(re.search(r'board-info-id\s*=\s*<0x5d>', dts)),
+              'kernel @0x1700000 16M': bool(re.search(r'label = "kernel";\s*reg = <0x1700000 0x1000000>', dts)),
+              'ubi @0x2700000 ending 0xf500000': bool(re.search(r'label = "ubi";\s*reg = <0x2700000 0xce00000>', dts)),
+              'GN25L95_datas RO guard': bool(re.search(r'label = "GN25L95_datas";\s*reg = <0xf500000 0x100000>', dts)),
+              'no USB controllers enabled': len(re.findall(r'usb@[0-9a-f]+ \{[^}]*status = "okay"', dts, re.S)) == 0,
+              'RESET + WPS keys': 'button-reset' in dts and 'button-wps' in dts,
+              'PON + LOS LEDs': 'led-pon' in dts and 'led-los' in dts,
+              'no LAN LED nodes': 'led-lan' not in dts.lower(),
+              '2.5G PHY reset-gpios': 'reset-gpios' in dts,
+              'PON TX deferred': 'zte,defer-tx-until-configured' in dts,
+          }
+          for name, ok in checks.items():
+              print(('PASS' if ok else 'FAIL'), name)
+          assert all(checks.values()), 'board invariant check failed'
+          print('ALL DTS INVARIANTS PASSED')
+          PY
