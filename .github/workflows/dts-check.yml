@@ -37,6 +37,7 @@ jobs:
         run: |
           set -euo pipefail
           cpp -nostdinc -undef -D__DTS__ -x assembler-with-cpp \
+            -I include \
             -I uboot/tools/zwrt_zte/include \
             -I zwrt/target/linux/zte/files/arch/arm64/boot/dts/zte \
             target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-cmcc-g1715v5.dts \
@@ -49,6 +50,7 @@ jobs:
         run: |
           set -euo pipefail
           cpp -nostdinc -undef -D__DTS__ -x assembler-with-cpp \
+            -I include \
             -I uboot/tools/zwrt_zte/include \
             -I uboot/tools/zwrt_zte/dts \
             target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-cmcc-g1715v5.dts \
