@@ -37,7 +37,7 @@ jobs:
           git clone --quiet --depth 1 "${{ matrix.repo }}" fw
           git -C fw fetch --quiet --depth 1 origin "${{ matrix.ref }}"
           git -C fw checkout --quiet FETCH_HEAD
-          test -f "${{ matrix.include }}/zx279133-xgpon-onu.dtsi"
+          test -f "fw/${{ matrix.include }}/zx279133-xgpon-onu.dtsi"
 
       - name: Preprocess and compile DTS with dtc
         run: |
