@@ -56,7 +56,12 @@ jobs:
               'RESET + WPS keys': 'button-reset' in dts and 'button-wps' in dts,
               'PON + LOS LEDs': 'led-pon' in dts and 'led-los' in dts,
               'no LAN LED nodes': 'led-lan' not in dts.lower(),
-              '2.5G PHY reset-gpios': 'reset-gpios' in dts,
+              # G1715V5 RTL8221B must rely on power-on reset only: attaching a
+              # kernel reset-gpio makes phy_init_hw() reset the PHY on every
+              # link up, so ZTE SerDes arming reads 0xffff and fails with -110.
+              '2.5G PHY without kernel reset-gpios': bool(re.search(r'ethernet-phy@1 \{[^}]*\}', dts, re.S)) and 'reset-gpios' not in dts,
+              'GN25L95 BOSA I2C enabled': bool(re.search(r'i2c-pon \{[^}]*status = "okay"', dts, re.S)),
+              'GPON SerDes profile': 'zte,gpon-i2c' in dts and 'gpon-serdes-a0' in dts,
               'PON TX deferred': 'txp-gpios' not in dts,
           }
           for name, ok in checks.items():
