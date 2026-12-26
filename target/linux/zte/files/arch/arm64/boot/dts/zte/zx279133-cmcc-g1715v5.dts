@@ -49,8 +49,10 @@
  *   ZIGBEE_UPGRADE_FW=23(L), VID2=45(H), VID3=43(H), VID4=42(H), VID6=44(H).
  * Stock DT has empty /soc/keys, /soc/leds, /soc/key_maps and no
  * /sys/class/leds: the OEM driver bit-bangs GPIOs through /dev/ledkey_m.
- * PON TX pads are still deferred (do not enable txp-gpios without an optical
- * power meter / TTL check to avoid dark or rogue TX).
+ * PON TX/OPSD pads were resolved statically from stock bspdriver.ko
+ * (GpioInfoTbl num 25 OP_TXPOWER_ON=gpio6 active-high, num 24 RX_OP_SD=gpio33
+ * active-high, PON_BEN=gpio31 owned by pon_ben_pins) plus live no-fiber GPIO
+ * levels; TX is gated by zte,defer-tx-until-configured to avoid rogue TX.
  */
 /dts-v1/;
 
@@ -161,8 +163,13 @@
  * F7615TV3 uses gpio0.9/gpio0.10 for pon_i2c and gpio2.2 for txp-gpios;
  * those pads differ from G1715V5. The inherited &pon_i2c (i2c-gpio on
  * gpio0.7/gpio0.8 = p0-6/p0-7) is the GN25L95 BOSA management bus and is
- * enabled below; txp-gpios stays deferred until a power meter confirms
- * TX polarity (wrong BEN pad can leave TX dark or rogue).
+ * enabled below. Stock bspdriver.ko disassembly confirms OP_TXPOWER_ON
+ * (GpioInfoTbl num 25 -> gpio6, active-high) is the BOSA TX enable driven by
+ * _hw_power_optx_set() together with SFF-8472 A2h 0x51:0x6e BIT(6), and
+ * RX_OP_SD (num 24 -> gpio33, active-high) is the optical signal detect read
+ * by optical_signal_rxsd_get(); live no-fiber levels are gpio6=out/1 and
+ * gpio33=in/0. PON_BEN (gpio31 = p2-2) is the MAC hardware burst gate,
+ * already claimed by pon_ben_pins.
  */
 &pon_i2c {
 	status = "okay";
@@ -223,10 +230,20 @@
 	/* Stock global GPIOs (16 lines/bank): PON_BEN=gpio31 (gpio1.15, H),
 	 * RX_OP_SD=gpio33 (gpio2.1, H), OP_TXPOWER_ON=gpio6 (gpio0.6, H),
 	 * BOB_POWER_CTRL=gpio4 (gpio0.4, H).
-	 * txp-gpios / opsd-gpios are omitted until optical TX polarity is
-	 * verified with a power meter on hardware.
-	 *
-	 * G1715V5 is GPON-only (GN25L95 Combo GPON BOSA). Bind the BOSA I2C
+	 * Static verification against stock bspdriver.ko (GpioInfoTbl num 25 /
+	 * 24) and live no-fiber GPIO levels:
+	 *   - txp-gpios = OP_TXPOWER_ON (gpio6, active-high): driver's logical
+	 *     "TX enable" matches _hw_power_optx_set(1) -> do_cmd_set(25,1,1).
+	 *   - opsd-gpios = RX_OP_SD (gpio33, active-high): driver reads logical
+	 *     value as OPSD, 1 = optical signal present (no fiber reads 0).
+	 *   - PON_BEN (gpio31 / p2-2) is the MAC hardware burst gate, already
+	 *     bound by pinctrl-0 = <&pon_ben_pins>; do NOT hijack as GPIO.
+	 * Gate TX until credentials/link are configured to avoid rogue TX. */
+	txp-gpios = <&gpio0 6 GPIO_ACTIVE_HIGH>;
+	opsd-gpios = <&gpio2 1 GPIO_ACTIVE_HIGH>;
+	zte,defer-tx-until-configured;
+
+	/* G1715V5 is GPON-only (GN25L95 Combo GPON BOSA). Bind the BOSA I2C
 	 * bus here so the PON driver selects the GPON SerDes profile and
 	 * zte-pond / zte-pon-calibrate find the bus for GN25L95 DDM and
 	 * bob_GN25L95_gpon.bin calibration (otherwise the stack defaults to

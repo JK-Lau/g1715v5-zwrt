@@ -62,7 +62,9 @@ jobs:
               '2.5G PHY without kernel reset-gpios': bool(re.search(r'ethernet-phy@1 \{[^}]*\}', dts, re.S)) and 'reset-gpios' not in dts,
               'GN25L95 BOSA I2C enabled': bool(re.search(r'i2c-pon \{[^}]*status = "okay"', dts, re.S)),
               'GPON SerDes profile': 'zte,gpon-i2c' in dts and 'gpon-serdes-a0' in dts,
-              'PON TX deferred': 'txp-gpios' not in dts,
+              # G1715V5 OP_TXPOWER_ON=gpio0.6 and RX_OP_SD=gpio2.1 are both
+              # active-high per stock bspdriver.ko GpioInfoTbl + live levels.
+              'PON TX/OPSD GPIOs bound': bool(re.search(r'txp-gpios\s*=\s*<0x[0-9a-f]+ 0x0?6 0x0?0>', dts)) and bool(re.search(r'opsd-gpios\s*=\s*<0x[0-9a-f]+ 0x0?1 0x0?0>', dts)) and 'zte,defer-tx-until-configured' in dts,
           }
           for name, ok in checks.items():
               print(('PASS' if ok else 'FAIL'), name)
