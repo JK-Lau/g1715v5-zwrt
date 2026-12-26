@@ -39,7 +39,9 @@
  *
  * GPIO map: stock bspdriver.ko's live g1715v5_GpioInfoTbl (22 entries x 264 B)
  * was dumped read-only through /dev/ledkey_m ioctl 0xb1. Global GPIO numbers
- * map to controller banks as gpio0=0..31, gpio1=32..63, gpio2=64..95:
+ * map to controller banks of 16 lines each (verified live via
+ * /sys/class/gpio/gpiochip*: 10d10000=0..15, 10d10040=16..31,
+ * 10d10080=32..47, 10d100c0=48..63, 10d10100=64..69):
  *   KEY_RESTORE=0(L), WPS_SW=53(L); LED_PON=27(L), LED_LOS=26(H);
  *   PHY_RST=16(L), WLAN_RESET=38(L), POWER_VCC3V3_CTRL=18(H),
  *   OP_TXPOWER_ON=6(H), PON_BEN=31(H), RX_OP_SD=33(H),
@@ -63,6 +65,19 @@
 		     "zte,zx279133-g1715v5", "zte,zx279133";
 
 	reserved-memory {
+		/* Single QCN9274 (qcn9274 hw2.0) card requests a 28 MiB HOST_DDR
+		 * DMA region plus MHI/QMI target-memory; config default
+		 * CONFIG_CMA_SIZE_MBYTES=32 is exhausted and ath12k logs
+		 * "qmi dma allocation failed" / "WOE pool claim failed: -517".
+		 * Same 96 MiB scheme as upstream G7715V5 (one 17cb:1109 card). */
+		linux_cma: linux-cma {
+			compatible = "shared-dma-pool";
+			reusable;
+			size = <0x0 0x06000000>;	/* 96 MiB */
+			alignment = <0x0 0x00200000>;	/* 2 MiB */
+			linux,cma-default;
+		};
+
 		/* Wi-Fi WOE DDR window (matches U-Boot ZWRT_WARM_COOKIE / WOE map). */
 		woe_ddr_reserved: buffer@93000000 {
 			reg = <0x0 0x93000000 0x0 0x02000000>;
@@ -80,7 +95,7 @@
 	 * RESET = GPIO0 active-low: TTL `zwrtkey watch` saw 1->0->1 on
 	 * dedicated RESET-only press and during a 10s long-press (console
 	 * stayed alive => pure GPIO button, not a hard reset line).
-	 * WPS_SW = global GPIO53 (gpio1.21), active-low per stock
+	 * WPS_SW = global GPIO53 (gpio3.5, 16 lines/bank), active-low per stock
 	 * g1715v5_GpioInfoTbl; ZWRT U-Boot's DI watch did not see a
 	 * transition on it (likely needs direction/mux setup by the OEM
 	 * driver), so verify under Linux gpio-keys before relying on it.
@@ -99,7 +114,7 @@
 		button-wps {
 			label = "wps";
 			linux,code = <KEY_WPS_BUTTON>;
-			gpios = <&gpio1 21 GPIO_ACTIVE_LOW>;
+			gpios = <&gpio3 5 GPIO_ACTIVE_LOW>;
 			debounce-interval = <60>;
 		};
 	};
@@ -113,13 +128,13 @@
 
 		led-pon {
 			label = "pon";
-			gpios = <&gpio0 27 GPIO_ACTIVE_LOW>;
+			gpios = <&gpio1 11 GPIO_ACTIVE_LOW>;
 			default-state = "off";
 		};
 
 		led-los {
 			label = "los";
-			gpios = <&gpio0 26 GPIO_ACTIVE_HIGH>;
+			gpios = <&gpio1 10 GPIO_ACTIVE_HIGH>;
 			default-state = "off";
 		};
 	};
@@ -140,8 +155,8 @@
 
 /* Optical BOSA I2C and PON TX GPIO pads.
  * Stock g1715v5_GpioInfoTbl gives PON/BOB control pads:
- *   OP_TXPOWER_ON = gpio6  (active-high), PON_BEN = gpio31 (active-high),
- *   RX_OP_SD      = gpio33 (active-high, gpio1.1),
+ *   OP_TXPOWER_ON = gpio6  (gpio0.6, active-high), PON_BEN = gpio31 (gpio1.15, active-high),
+ *   RX_OP_SD      = gpio33 (gpio2.1, active-high),
  *   BOB_POWER_CTRL= gpio4  (active-high).
  * F7615TV3 uses gpio0.9/gpio0.10 for pon_i2c and gpio2.2 for txp-gpios;
  * those pads differ from G1715V5, so keep pon_i2c / txp-gpios deferred until
@@ -157,11 +172,15 @@
 	pinctrl-0 = <&mdio0_pins>;
 
 	/* 2.5GbE PHY at MDIO0 address 1 (RTL8226B / RTL8221B class, C45).
-	 * PHY_RST = global gpio16 active-low per stock GpioInfoTbl. */
+	 * Stock GpioInfoTbl lists PHY_RST = global gpio16 active-low, but we
+	 * intentionally do NOT attach it as reset-gpios: the kernel's PHY reset
+	 * on every phy_init_hw() releases MDIO too late for RTL8221B, so the
+	 * ZTE SerDes arming handshake reads 0xffff and rtl822x_serdes_write()
+	 * fails with -110 (lan1 never links). With no GPIO reset the PHY relies
+	 * on its power-on reset and arms/links reliably at 2.5G/1G. */
 	phy_25g: ethernet-phy@1 {
 		compatible = "ethernet-phy-ieee802.3-c45";
 		reg = <0x1>;
-		reset-gpios = <&gpio0 16 GPIO_ACTIVE_LOW>;
 	};
 	/* Only phy11 @ 0xb (lan2) is wired to a RJ45 on G1715V5;
 	 * phy12/phy13 @ 0xc/0xd are disabled below. */
@@ -182,6 +201,8 @@
 
 &nppt {
 	label = "lan1";
+	/* QCN9274 WOE offload uses 32-byte QMG extended descriptors. */
+	zte,woe-ext-desc-32b;
 	phy-handle = <&phy_25g>;
 	/* zte,direct-multi-port, zte,primary-xmac=<0>, zte,primary-hw-port=<5>,
 	 * phy-mode="2500base-x", pcs-handle=<&xpcs0>, phys=<&uni_serdes 0>,
@@ -198,8 +219,9 @@
 };
 
 &pon_port {
-	/* Stock GPIOs: PON_BEN=&gpio0 31(H), RX_OP_SD=&gpio1 1(H),
-	 * OP_TXPOWER_ON=&gpio0 6(H), BOB_POWER_CTRL=&gpio0 4(H).
+	/* Stock global GPIOs (16 lines/bank): PON_BEN=gpio31 (gpio1.15, H),
+	 * RX_OP_SD=gpio33 (gpio2.1, H), OP_TXPOWER_ON=gpio6 (gpio0.6, H),
+	 * BOB_POWER_CTRL=gpio4 (gpio0.4, H).
 	 * txp-gpios / opsd-gpios are omitted until optical TX polarity and
 	 * BOSA I2C pads are verified with a power meter on hardware. */
 };
