@@ -1,0 +1,22 @@
+#!/bin/sh /etc/rc.common
+# SPDX-License-Identifier: GPL-2.0-only
+# Minute scheduler hook for G1715V5 Wi-Fi deep power switch.
+
+START=96
+STOP=10
+CRON_LINE='* * * * * /usr/libexec/wifipower-sched'
+
+start() {
+	chmod +x /usr/bin/wifi-power /usr/libexec/wifipower-sched 2>/dev/null || true
+	mkdir -p /etc/crontabs
+	touch /etc/crontabs/root
+	grep -Fqx "$CRON_LINE" /etc/crontabs/root || printf '%s\n' "$CRON_LINE" >> /etc/crontabs/root
+	if ! pgrep -x crond >/dev/null 2>&1; then
+		/usr/sbin/crond -c /etc/crontabs -l 8
+	fi
+}
+
+stop() {
+	# Keep the crontab line; crond itself is managed by /etc/init.d/cron.
+	return 0
+}

@@ -1,0 +1,160 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Wi-Fi deep power switch for ZTE/CMCC G1715V5 (QCN9274 / ath12k_pci).
+# Off:  wifi down + ath12k_pci unbind (unloads firmware, WOE DMA pools, CMA)
+# On:   ath12k_pci bind + wifi up (no PCI remove -> avoids "irq 30: nobody cared")
+# Usage: wifi-power <on|off|status|sync-time EPOCH>
+
+PCI_DEV="${WIFI_POWER_PCI_DEV:-0000:01:00.0}"
+DRIVER="${WIFI_POWER_DRIVER:-ath12k_pci}"
+DEV_DIR="/sys/bus/pci/devices/$PCI_DEV"
+DRV_DIR="/sys/bus/pci/drivers/$DRIVER"
+STATE_FILE="/tmp/wifi-power.state"
+SCHED_OFF_FILE="/tmp/wifi-power.sched-off"
+LAST_FILE="/tmp/wifi-power.last"
+LOCK_DIR="/tmp/wifi-power.lock"
+SYNCED_FILE="/tmp/wifi-power.time-synced"
+MIN_INTERVAL=30
+MIN_VALID_EPOCH=1577836800      # 2020-01-01 UTC
+MAX_VALID_EPOCH=4102444800      # 2100-01-01 UTC
+
+now_epoch() { date +%s; }
+
+time_valid() {
+	local e
+	e=$(now_epoch) || return 1
+	[ "$e" -ge "$MIN_VALID_EPOCH" ] && [ "$e" -le "$MAX_VALID_EPOCH" ]
+}
+
+is_dev()   { [ -d "$DEV_DIR" ]; }
+is_bound() { [ -L "$DRV_DIR/$PCI_DEV" ]; }
+
+ap_up() {
+	ip -br link 2>/dev/null | grep -cE 'ap0[[:space:]].*UP' || true
+}
+
+read_state() {
+	# Always derive power from the live PCI driver binding, never from a cached
+	# state file: an external "bind + wifi up" must be seen as "on" by the
+	# scheduler so a scheduled OFF can still take effect.
+	if is_bound; then
+		echo on
+	else
+		echo off
+	fi
+}
+
+lock() {
+	if mkdir "$LOCK_DIR" 2>/dev/null; then
+		return 0
+	fi
+	# Recover stale lock older than 120s
+	if [ -d "$LOCK_DIR" ]; then
+		local lt
+		lt=$(date -r "$LOCK_DIR" +%s 2>/dev/null) || lt=0
+		now=$(now_epoch)
+		if [ "$((now - lt))" -gt 120 ]; then
+			rmdir "$LOCK_DIR" 2>/dev/null
+			mkdir "$LOCK_DIR" 2>/dev/null && return 0
+		fi
+	fi
+	return 1
+}
+
+unlock() { rmdir "$LOCK_DIR" 2>/dev/null || true; }
+
+check_interval() {
+	local now last
+	[ -f "$LAST_FILE" ] || return 0
+	last=$(cat "$LAST_FILE" 2>/dev/null) || return 0
+	now=$(now_epoch)
+	if [ "$((now - last))" -lt "$MIN_INTERVAL" ]; then
+		echo "wifi-power: throttled (min interval ${MIN_INTERVAL}s)" >&2
+		return 1
+	fi
+	return 0
+}
+
+mark_change() { now_epoch > "$LAST_FILE"; }
+
+power_off() {
+	echo "$PCI_DEV" > "$DRV_DIR/unbind" 2>/dev/null || return 1
+	echo off > "$STATE_FILE"
+	mark_change
+	return 0
+}
+
+power_on() {
+	if ! is_dev; then
+		echo 1 > /sys/bus/pci/rescan 2>/dev/null
+		i=0
+		while [ "$i" -lt 6 ] && ! is_dev; do sleep 1; i=$((i + 1)); done
+	fi
+	is_dev || return 1
+	if ! is_bound; then
+		echo "$PCI_DEV" > "$DRV_DIR/bind" 2>/dev/null || return 1
+		i=0
+		while [ "$i" -lt 20 ] && ! is_bound; do sleep 1; i=$((i + 1)); done
+	fi
+	is_bound || return 1
+	wifi up >/dev/null 2>&1 || true
+	i=0
+	while [ "$i" -lt 12 ] && [ "$(ap_up)" -eq 0 ]; do sleep 1; i=$((i + 1)); done
+	echo on > "$STATE_FILE"
+	mark_change
+	return 0
+}
+
+cmd_status() {
+	local state bound present aps now valid last
+	state=$(read_state)
+	is_bound && bound=true || bound=false
+	is_dev && present=true || present=false
+	aps=$(ap_up)
+	now=$(now_epoch)
+	time_valid && valid=true || valid=false
+	last=$(cat "$LAST_FILE" 2>/dev/null) || last=0
+	sched_off=false
+	[ "$state" = off ] && [ -f "$SCHED_OFF_FILE" ] && sched_off=true
+	printf '{"power":"%s","driver_bound":%s,"pci_present":%s,"ap_up":%s,"now":%s,"time_valid":%s,"last_change":%s,"sched_off":%s}\n' \
+		"$state" "$bound" "$present" "$aps" "$now" "$valid" "${last:-0}" "$sched_off"
+}
+
+case "${1:-status}" in
+	off)
+		lock || { echo "wifi-power: busy" >&2; exit 1; }
+		check_interval || { unlock; exit 1; }
+		wifi down >/dev/null 2>&1 || true
+		power_off; rc=$?
+		unlock
+		exit "$rc"
+		;;
+	on)
+		lock || { echo "wifi-power: busy" >&2; exit 1; }
+		check_interval || { unlock; exit 1; }
+		power_on; rc=$?
+		[ "$rc" -eq 0 ] && rm -f "$SCHED_OFF_FILE"
+		unlock
+		exit "$rc"
+		;;
+	sync-time)
+		e="${2:-}"
+		case "$e" in
+			''|*[!0-9]*) echo "wifi-power: bad epoch" >&2; exit 1 ;;
+		esac
+		if [ "$e" -lt "$MIN_VALID_EPOCH" ] || [ "$e" -gt "$MAX_VALID_EPOCH" ]; then
+			echo "wifi-power: epoch out of range" >&2; exit 1
+		fi
+		fmt=$(date -d "@$e" '+%Y-%m-%d %H:%M:%S') || exit 1
+		date -s "$fmt" >/dev/null 2>&1 || exit 1
+		echo 1 > "$SYNCED_FILE"
+		date '+%Y-%m-%d %H:%M:%S %Z'
+		;;
+	status)
+		cmd_status
+		;;
+	*)
+		echo "Usage: $0 <on|off|status|sync-time EPOCH>" >&2
+		exit 2
+		;;
+esac

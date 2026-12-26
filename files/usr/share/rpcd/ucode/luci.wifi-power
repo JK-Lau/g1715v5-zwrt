@@ -1,0 +1,202 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Native in-process rpcd/ucode backend for G1715V5 Wi-Fi power & schedule.
+'use strict';
+
+import { popen } from 'fs';
+
+const WP = '/usr/bin/wifi-power';
+
+function sh(cmd) {
+	const fd = popen(`${cmd} 2>&1`, 'r');
+	if (!fd)
+		return { code: 1, stdout: '' };
+	const out = fd.read('all') || '';
+	const rc = fd.close();
+	return { code: (type(rc) == 'int') ? rc : 1, stdout: trim(out) };
+}
+
+function uci_get(cfg, section, option) {
+	let r = sh(`uci -q get '${cfg}.${section}.${option}'`);
+	return (r.code == 0) ? r.stdout : null;
+}
+
+function status_obj() {
+	const r = sh(`${WP} status`);
+	if (r.code != 0)
+		return { power: 'unknown', error: 'wifi-power status failed' };
+	try {
+		return json(r.stdout);
+	} catch (e) {
+		return { power: 'unknown', error: 'invalid status json' };
+	}
+}
+
+function list_rules() {
+	let show = sh('uci -q show wifipower').stdout;
+	let opts = {};
+	for (let line in split(show, /\r?\n/)) {
+		let m = match(line, /^wifipower\.([A-Za-z0-9_]+)\.([A-Za-z0-9_]+)='(.*)'$/);
+		if (m)
+			opts[m[1] + '.' + m[2]] = m[3];
+	}
+	let names = {};
+	for (let k in opts) {
+		let p = split(k, '.');
+		names[p[0]] = true;
+	}
+	let out = [];
+	for (let name in names) {
+		if (opts[name + '.days'] == null)
+			continue;
+		let dlist = [];
+		for (let d in split('' + (opts[name + '.days'] ?? ''), /[,\s]+/)) {
+			let ds = '' + d;
+			if (match(ds, /^[0-6]$/))
+				push(dlist, +ds);
+		}
+		push(out, {
+			name: name,
+			enabled: ('' + (opts[name + '.enabled'] ?? '0')) == '1',
+			days: dlist,
+			off_time: '' + (opts[name + '.off_time'] ?? '23:00'),
+			on_time: '' + (opts[name + '.on_time'] ?? '07:00')
+		});
+	}
+	return out;
+}
+
+function valid_hhmm(s) {
+	let v = '' + (s ?? '');
+	return !!match(v, /^([01][0-9]|2[0-3]):[0-5][0-9]$/);
+}
+
+const methods = {
+	status: {
+		args: {},
+		call: function(req) {
+			let st = status_obj();
+			st.schedule_enabled = (st.power == 'on' || st.sched_off == true) &&
+				(('' + (uci_get('wifipower', 'main', 'enabled') ?? '0')) == '1');
+			st.non_dfs_enabled = ('' + (uci_get('wifipower', 'main', 'non_dfs') ?? '1')) == '1';
+			st.rules = list_rules();
+			st.wifi_radio1_channel = '' + (uci_get('wireless', 'radio1', 'channel') ?? '');
+			st.wifi_radio1_htmode = '' + (uci_get('wireless', 'radio1', 'htmode') ?? '');
+			return st;
+		}
+	},
+
+	set_power: {
+		args: { action: '' },
+		call: function(req) {
+			let a = '' + (req.args?.action ?? '');
+			if (a != 'on' && a != 'off')
+				return { ok: false, error: 'invalid action' };
+			let r = sh(`${WP} ${a}`);
+			if (r.code == 0) {
+				sh('rm -f /tmp/wifi-power.sched-off');
+				if (a == 'off')
+					sh(`uci -q set wifipower.main.enabled='0' && uci -q commit wifipower`);
+			}
+			return { ok: (r.code == 0), output: r.stdout, status: status_obj() };
+		}
+	},
+
+	sync_time: {
+		args: { epoch: 0 },
+		call: function(req) {
+			let e = +((req.args?.epoch ?? 0));
+			if (!match('' + e, /^[0-9]+$/) || e < 1577836800 || e > 4102444800)
+				return { ok: false, error: 'epoch out of range' };
+			let r = sh(`${WP} sync-time ${int(e)}`);
+			return { ok: (r.code == 0), output: r.stdout, status: status_obj() };
+		}
+	},
+
+	set_global: {
+		args: { enabled: false },
+		call: function(req) {
+			const on = !!(req.args?.enabled);
+			let st = status_obj();
+			if (on && st.power != 'on' && st.sched_off != true)
+				return { ok: false, error: '请先打开无线电源开关' };
+			const v = on ? '1' : '0';
+			let r = sh(`uci -q set wifipower.main.enabled='${v}' && uci -q commit wifipower`);
+			if (r.code != 0)
+				return { ok: false, error: r.stdout || 'uci write failed' };
+			if (!on) {
+				// Disabling scheduled OFF must leave Wi-Fi powered on.
+				st = status_obj();
+				if (st.power == 'off') {
+					sh('rm -f /tmp/wifi-power.last');
+					let w = sh(`${WP} on`);
+					if (w.code != 0)
+						return { ok: false, error: w.stdout || 'wifi-power on failed', status: status_obj() };
+				}
+			}
+			return { ok: true, enabled: on, status: status_obj() };
+		}
+	},
+
+	set_rule: {
+		args: { name: '', enabled: false, days: '', off_time: '', on_time: '' },
+		call: function(req) {
+			let name = '' + (req.args?.name ?? '');
+			if (!match(name, /^[A-Za-z0-9_]+$/))
+				return { ok: false, error: 'invalid rule name' };
+			let off = '' + (req.args?.off_time ?? '');
+			let on = '' + (req.args?.on_time ?? '');
+			if (!valid_hhmm(off) || !valid_hhmm(on))
+				return { ok: false, error: 'invalid time (HH:MM)' };
+			let days = split('' + (req.args?.days ?? ''), /[,\s]+/);
+			let days_str = '';
+			for (let d in days) {
+				let ds = '' + d;
+				if (match(ds, /^[0-6]$/))
+					days_str += (days_str != '' ? ',' : '') + ds;
+			}
+			if (days_str == '')
+				return { ok: false, error: 'no valid weekday selected' };
+			let sec = uci_get('wifipower', name, 'days');
+			let cmd = (sec == null ? `uci -q set wifipower.${name}='schedule' && ` : '') +
+				`uci -q set wifipower.${name}.enabled='${req.args?.enabled ? '1' : '0'}' && ` +
+				`uci -q set wifipower.${name}.days='${days_str}' && ` +
+				`uci -q set wifipower.${name}.off_time='${off}' && ` +
+				`uci -q set wifipower.${name}.on_time='${on}' && ` +
+				`uci -q commit wifipower`;
+			let r = sh(cmd);
+			return { ok: (r.code == 0), rules: list_rules() };
+		}
+	},
+
+	delete_rule: {
+		args: { name: '' },
+		call: function(req) {
+			let name = '' + (req.args?.name ?? '');
+			if (!match(name, /^[A-Za-z0-9_]+$/))
+				return { ok: false, error: 'invalid rule name' };
+			let r = sh(`uci -q delete wifipower.${name} && uci -q commit wifipower`);
+			return { ok: (r.code == 0), rules: list_rules() };
+		}
+	},
+
+	set_non_dfs: {
+		args: { enabled: false },
+		call: function(req) {
+			const on = !!(req.args?.enabled);
+			const ch = on ? '149' : '36';
+			const mode = on ? 'EHT80' : 'EHT160';
+			let r = sh(`uci -q set wireless.radio1.channel='${ch}' && uci -q set wireless.radio1.htmode='${mode}' && uci -q commit wireless && uci -q set wifipower.main.non_dfs='${on ? '1' : '0'}' && uci -q commit wifipower`);
+			if (r.code != 0)
+				return { ok: false, error: r.stdout || 'uci write failed' };
+			let st = status_obj();
+			if (st.power == 'on') {
+				let w = sh('wifi reload');
+				if (w.code != 0)
+					return { ok: false, error: w.stdout || 'wifi reload failed', status: status_obj() };
+			}
+			return { ok: true, status: status_obj() };
+		}
+	}
+};
+
+return { 'luci.wifi-power': methods };

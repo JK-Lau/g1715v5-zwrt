@@ -1,0 +1,61 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Minute scheduler for G1715V5 Wi-Fi deep power switch.
+# Invoked by crond every minute; no-op unless time is synced and master enabled.
+
+WP=/usr/bin/wifi-power
+MIN_VALID_EPOCH=1577836800      # 2020-01-01 UTC
+
+now=$(date +%s) || exit 0
+[ "$now" -ge "$MIN_VALID_EPOCH" ] || exit 0
+[ "$(uci -q get wifipower.main.enabled)" = "1" ] || exit 0
+
+dow=$(date +%w)
+hhmm=$(date +%H:%M)
+hh=${hhmm%%:*}; mm=${hhmm##*:}
+hh=${hh#0}; mm=${mm#0}
+cur=$((hh * 60 + mm))
+
+want_off=0
+for sec in $(uci -q show wifipower | sed -n 's/^\(wifipower\.[^.]*\)=schedule$/\1/p'); do
+	[ "$(uci -q get "${sec}.enabled")" = "1" ] || continue
+	days=$(uci -q get "${sec}.days") || continue
+	off_s=$(uci -q get "${sec}.off_time") || continue
+	on_s=$(uci -q get "${sec}.on_time") || continue
+	match=0
+	OLDIFS=$IFS; IFS=','
+	for d in $days; do
+		[ "$d" = "$dow" ] && match=1 && break
+	done
+	IFS=$OLDIFS
+	[ "$match" -eq 1 ] || continue
+
+	off_h=${off_s%%:*}; off_m=${off_s##*:}; off_h=${off_h#0}; off_m=${off_m#0}
+	on_h=${on_s%%:*};   on_m=${on_s##*:};   on_h=${on_h#0};   on_m=${on_m#0}
+	off_min=$((off_h * 60 + off_m))
+	on_min=$((on_h * 60 + on_m))
+	if [ "$off_min" -le "$on_min" ]; then
+		[ "$cur" -ge "$off_min" ] && [ "$cur" -lt "$on_min" ] && want_off=1
+	else
+		{ [ "$cur" -ge "$off_min" ] || [ "$cur" -lt "$on_min" ]; } && want_off=1
+	fi
+	[ "$want_off" -eq 1 ] && break
+done
+
+st=$($WP status 2>/dev/null) || exit 0
+is_on=0
+echo "$st" | grep -q '"power":"on"' && is_on=1
+
+SCHED_OFF_FILE=/tmp/wifi-power.sched-off
+
+if [ "$want_off" -eq 1 ] && [ "$is_on" -eq 1 ]; then
+	logger -t wifi-power "scheduled OFF (dow=$dow time=$hhmm)"
+	echo 1 > "$SCHED_OFF_FILE"
+	if ! $WP off; then
+		rm -f "$SCHED_OFF_FILE"
+	fi
+elif [ "$want_off" -eq 0 ] && [ "$is_on" -eq 0 ]; then
+	logger -t wifi-power "scheduled ON (dow=$dow time=$hhmm)"
+	$WP on
+	rm -f "$SCHED_OFF_FILE"
+fi

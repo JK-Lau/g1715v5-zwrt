@@ -1,0 +1,14 @@
+{
+	"admin/network/wifi-power": {
+		"title": "无线电源与定时",
+		"order": 16,
+		"action": {
+			"type": "view",
+			"path": "network/wifi-power"
+		},
+		"depends": {
+			"acl": [ "luci-app-wifi-power" ],
+			"uci": { "wifipower": true }
+		}
+	}
+}

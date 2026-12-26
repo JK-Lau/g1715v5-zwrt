@@ -1,0 +1,15 @@
+config wifipower 'main'
+	option enabled '0'
+	option pci_dev '0000:01:00.0'
+	option driver 'ath12k_pci'
+	option min_interval '30'
+	option non_dfs '1'
+
+# Example weekly schedule: Mon-Fri 23:00 -> 07:00 deep Wi-Fi off.
+# Days use date +%w convention: 0=Sun, 1=Mon ... 6=Sat.
+# Enable from the Web UI (Network -> WiFi Power & Schedule).
+config schedule 'weeknights'
+	option enabled '0'
+	option days '1,2,3,4,5'
+	option off_time '23:00'
+	option on_time '07:00'

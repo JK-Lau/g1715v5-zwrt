@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>G1715V5 · 无线电源与定时（界面预览）</title>
+<style>
+  :root{
+    --bg:#15191d; --side:#1b2025; --card:#222830; --card2:#28303a;
+    --line:#323b45; --txt:#e8edf2; --sub:#9aa6b2; --accent:#48a89b;
+    --accent2:#3b8f84; --ok:#4fc07a; --warn:#e6a442; --off:#7b8794;
+    --radius:12px;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--txt);
+    font:14px/1.55 system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif}
+  .layout{display:flex;min-height:100vh}
+  .side{width:210px;background:var(--side);border-right:1px solid var(--line);padding:20px 12px;flex-shrink:0}
+  .brand{display:flex;align-items:center;gap:9px;padding:0 10px 18px;font-size:16px;font-weight:650;color:var(--accent)}
+  .brand svg{width:22px;height:22px}
+  .group{padding:8px 10px 5px;color:var(--sub);font-size:12px;letter-spacing:.04em}
+  .nav{display:block;width:100%;text-align:left;border:0;background:none;color:var(--txt);
+    padding:9px 14px;border-radius:8px;cursor:pointer;font-size:14px;margin:2px 0}
+  .nav:hover{background:#262e37}
+  .nav.active{background:var(--accent);color:#0d1b1a;font-weight:650}
+  .main{flex:1;padding:22px 28px 40px;max-width:980px}
+  .crumb{color:var(--sub);font-size:12px;margin-bottom:6px}
+  h1{margin:0 0 4px;font-size:22px;font-weight:650}
+  .lead{color:var(--sub);font-size:13px;margin:0 0 6px}
+  .tip{color:var(--accent);font-size:13px;margin:0 0 20px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);
+    padding:18px 20px;margin-bottom:16px}
+  .card h2{margin:0 0 4px;font-size:15px;font-weight:650;display:flex;align-items:center;gap:8px}
+  .card .desc{color:var(--sub);font-size:12px;margin:0 0 14px}
+  .row{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+  .between{justify-content:space-between}
+  .pill{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;
+    font-size:12px;font-weight:600}
+  .pill.on{background:rgba(79,192,122,.15);color:var(--ok)}
+  .pill.off{background:rgba(123,135,148,.18);color:var(--off)}
+  .dot{width:7px;height:7px;border-radius:50%;background:currentColor}
+  .switch{position:relative;width:52px;height:28px;flex-shrink:0;cursor:pointer}
+  .switch input{opacity:0;width:0;height:0}
+  .slider{position:absolute;inset:0;background:#3b4551;border-radius:999px;transition:.2s}
+  .slider:before{content:"";position:absolute;width:22px;height:22px;left:3px;top:3px;
+    background:#fff;border-radius:50%;transition:.2s}
+  .switch input:checked + .slider{background:var(--accent)}
+  .switch input:checked + .slider:before{transform:translateX(24px)}
+  .btn{border:1px solid var(--line);background:var(--card2);color:var(--txt);
+    padding:8px 14px;border-radius:8px;cursor:pointer;font-size:13px;font-weight:550}
+  .btn:hover{border-color:var(--accent)}
+  .btn.primary{background:var(--accent);border-color:var(--accent);color:#0d1b1a}
+  .btn.primary:hover{background:#57bcae}
+  .btn.warn{border-color:rgba(230,164,66,.5);color:var(--warn)}
+  .btn.mini{padding:4px 9px;font-size:12px}
+  .btn:disabled{opacity:.45;cursor:not-allowed}
+  .kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:12px}
+  .kv div{background:var(--card2);border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+  .kv span{display:block;color:var(--sub);font-size:11px}
+  .kv b{font-size:14px;font-weight:600}
+  .sched{border:1px solid var(--line);border-radius:9px;padding:12px 14px;margin-bottom:10px;background:#1e242b}
+  .days{display:flex;gap:5px;flex-wrap:wrap}
+  .day{width:30px;height:30px;border-radius:7px;border:1px solid var(--line);background:var(--card2);
+    color:var(--sub);cursor:pointer;font-size:12px;font-weight:600}
+  .day.sel{background:var(--accent);border-color:var(--accent);color:#0d1b1a}
+  .time-stepper{display:inline-flex;align-items:center;gap:6px;background:var(--card2);
+    border:1px solid var(--line);border-radius:7px;padding:5px 8px}
+  .step-unit{display:inline-flex;flex-direction:column;align-items:center;gap:1px}
+  .step-btn{border:0;background:none;color:var(--sub);cursor:pointer;font-size:10px;
+    line-height:1;padding:1px 5px;border-radius:3px}
+  .step-btn:hover{color:var(--accent);background:rgba(72,168,155,.15)}
+  .time-stepper .step-num{font-size:14px;font-weight:600;line-height:1.2;width:28px;
+    text-align:center;padding:1px 0;border:1px solid transparent;border-radius:4px;
+    background:transparent;color:var(--txt);outline:none}
+  .time-stepper .step-num:focus{border-color:var(--accent);background:var(--card)}
+  .step-colon{font-size:14px;font-weight:600;color:var(--sub);padding-top:10px}
+  .note{font-size:12px;color:var(--sub);margin-top:10px;line-height:1.6}
+  .note b{color:var(--txt)}
+  .banner{background:rgba(230,164,66,.1);border:1px solid rgba(230,164,66,.35);
+    color:var(--warn);border-radius:9px;padding:10px 14px;font-size:12px;margin-bottom:16px}
+  .toast{position:fixed;right:22px;bottom:22px;background:#2c3740;border:1px solid var(--accent);
+    color:var(--txt);padding:11px 16px;border-radius:9px;font-size:13px;opacity:0;
+    transform:translateY(10px);transition:.25s;pointer-events:none;box-shadow:0 8px 28px rgba(0,0,0,.4)}
+  .toast.show{opacity:1;transform:translateY(0)}
+  code{background:#1a2026;padding:1px 5px;border-radius:4px;color:#8fd4c8;font:12px monospace}
+</style>
+</head>
+<body>
+<div class="layout">
+  <aside class="side">
+    <div class="brand">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v18M5 8l7-5 7 5M3 14h18M6 14v6M18 14v6"/></svg>
+      ZWRT · G1715V5
+    </div>
+    <div class="group">网络</div>
+    <button class="nav">接口</button>
+    <button class="nav">无线</button>
+    <button class="nav active">无线电源与定时</button>
+    <button class="nav">PON Access</button>
+    <button class="nav">路由</button>
+    <button class="nav">防火墙</button>
+  </aside>
+
+  <main class="main">
+    <div class="crumb">网络 › 无线电源与定时</div>
+    <h1>无线电源与定时</h1>
+    <p class="lead">无线WIFI节能管理，不用就关闭，按计划自动开关。</p>
+    <p class="tip">提示：本页所有开关与定时设置即时生效，无需再点击「保存 / 应用」。</p>
+
+    <div class="banner">这是<b>界面预览</b>：点击按钮可体验交互，不会操作真实设备，也不会写入 flash。</div>
+
+    <!-- 1. 时间同步 -->
+    <section class="card">
+      <h2>系统时间与校时 <span id="timePill" class="pill off"><span class="dot"></span>未同步</span></h2>
+      <p class="desc">本机无 RTC 且未接外网 NTP，系统时间默认停在 1970 年。打开本页面时自动用浏览器时间校准，定时规则才能按星期几正确执行。</p>
+      <div class="row between">
+        <div class="row" style="gap:24px">
+          <div><span style="color:var(--sub);font-size:12px">设备时间</span><br><b id="devTime" style="font:15px monospace">Thu Jan 1 09:00:58 CST 1970</b></div>
+          <div><span style="color:var(--sub);font-size:12px">浏览器时间</span><br><b id="pcTime" style="font:15px monospace">--</b></div>
+        </div>
+        <button class="btn primary" id="btnSync">同步电脑时间</button>
+      </div>
+    </section>
+
+    <!-- 2. 主开关 -->
+    <section class="card">
+      <h2>无线电源开关 <span id="pwPill" class="pill on"><span class="dot"></span>已开启</span></h2>
+      <p class="desc">关闭执行 <code>wifi down + ath12k_pci unbind</code>（卸载固件与 WOE DMA 池，PCIe 端点进入低功耗）；开启执行 <code>bind + wifi up</code>，避免 PCI remove 引发的 IRQ 30 告警。</p>
+      <div class="row">
+        <label class="switch"><input type="checkbox" id="pwToggle" checked><span class="slider"></span></label>
+        <span id="pwText" style="font-weight:600">Wi-Fi 已开启（2.4G + 5G）</span>
+      </div>
+      <div class="kv">
+        <div><span>PCIe 设备</span><b>0000:01:00.0</b></div>
+        <div><span>驱动绑定</span><b id="kvBind">ath12k_pci ✓</b></div>
+        <div><span>AP 接口</span><b id="kvAp">2 个 UP</b></div>
+        <div><span>防抖间隔</span><b>30 秒</b></div>
+      </div>
+      <p class="note">关闭瞬间所有无线终端会断连；有线 LAN / PON / 光模块不受影响。重新打开后 2.4G 立刻可用，5G 改为非 DFS 信道后也无需等待雷达检测。</p>
+    </section>
+
+    <!-- 3. 每周定时 -->
+    <section class="card">
+      <div class="row between" style="margin-bottom:12px">
+        <div>
+          <h2>按计划定时关闭WiFi <span id="schedPill" class="pill off"><span class="dot"></span>已停用</span></h2>
+          <p class="desc" style="margin:0">可设多条规则（0=周日 … 6=周六）；到点自动深度关闭 / 开启 Wi-Fi。</p>
+        </div>
+        <button class="btn" id="btnAdd">+ 添加规则</button>
+      </div>
+      <div class="row" style="margin-bottom:12px">
+        <label class="switch"><input type="checkbox" id="schedEnable"><span class="slider"></span></label>
+        <span>启用定时关闭WiFi（依赖 crond 与已校准的系统时间）</span>
+      </div>
+      <div id="rules"></div>
+      <p class="note">启用后由 crond 每分钟检查，到点自动深度关闭 / 开启 Wi-Fi；手动关闭无线电源开关会同时停用定时，但不改变已设定的规则。</p>
+    </section>
+
+    <!-- 4. 5G 信道 -->
+    <section class="card">
+      <h2>5G 频段优化（非 DFS） <span id="nonDfsPill" class="pill on"><span class="dot"></span>已启用</span></h2>
+      <p class="desc">160 MHz 频宽必然跨越 52–64 DFS 信道，每次开 Wi-Fi 要等 60 秒雷达检测。改为 149 / 80 MHz 后开关秒起、无 DFS 等待，代价是 5G 峰值速率约减半；不需要时可关闭并恢复原 36 / EHT160。</p>
+      <div class="row" style="margin-bottom:12px">
+        <label class="switch"><input type="checkbox" id="nonDfsEnable" checked><span class="slider"></span></label>
+        <span id="nonDfsText">启用 149 / EHT80（非 DFS，开关秒起）</span>
+      </div>
+      <div class="kv">
+        <div><span>2.4G</span><b>信道 1 · EHT20</b></div>
+        <div><span>5G（当前）</span><b id="nonDfsCur" style="color:var(--ok)">信道 149 · EHT80 · 非 DFS</b></div>
+        <div><span>5G（原）</span><b style="color:var(--sub)">信道 36 · EHT160 · 含 DFS</b></div>
+        <div><span>国家码</span><b>CN</b></div>
+      </div>
+    </section>
+  </main>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+const DAY = ['日','一','二','三','四','五','六'];
+let rules = [
+  { enabled:true,  days:[1,2,3,4,5], off:'23:00', on:'07:00' },
+  { enabled:false, days:[0,6],       off:'00:30', on:'08:00' }
+];
+let powerOn = true, timeSynced = false;
+let devEpoch = 3600; // 1970-01-01 09:00:58 CST
+
+function toast(msg){
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.classList.add('show');
+  clearTimeout(t._id); t._id = setTimeout(()=>t.classList.remove('show'), 2600);
+}
+function fmtPC(ts){
+  const d = new Date(ts*1000);
+  return d.toLocaleString('zh-CN',{hour12:false}).replace(/\//g,'-');
+}
+function fmtDev(ts){
+  const d = new Date(ts*1000 + 8*3600*1000);
+  return d.toISOString().replace('T',' ').slice(0,19) + ' CST';
+}
+function renderPower(){
+  const p = document.getElementById('pwPill');
+  p.className = 'pill ' + (powerOn?'on':'off');
+  p.innerHTML = '<span class="dot"></span>' + (powerOn?'已开启':'已彻底关闭');
+  document.getElementById('pwToggle').checked = powerOn;
+  document.getElementById('pwText').textContent = powerOn ? 'Wi-Fi 已开启（2.4G + 5G）' : 'Wi-Fi 已深度断电（ath12k_pci 已卸载）';
+  document.getElementById('kvBind').textContent = powerOn ? 'ath12k_pci ✓' : 'unbound';
+  document.getElementById('kvAp').textContent = powerOn ? '2 个 UP' : '0 个';
+}
+function renderTime(){
+  document.getElementById('devTime').textContent = fmtDev(devEpoch);
+  document.getElementById('pcTime').textContent = fmtPC(Math.floor(Date.now()/1000));
+  const p = document.getElementById('timePill');
+  p.className = 'pill ' + (timeSynced?'on':'off');
+  p.innerHTML = '<span class="dot"></span>' + (timeSynced?'已同步':'未同步');
+}
+function timeStepperHTML(val, idx, field){
+  const p = (val||'23:00').split(':');
+  const h = parseInt(p[0],10)||0, m = parseInt(p[1],10)||0;
+  const unit = (kind, v) => `<div class="step-unit">
+    <button class="step-btn" data-i="${idx}" data-field="${field}" data-part="${kind}" data-delta="1">▲</button>
+    <input class="step-num" type="text" inputmode="numeric" maxlength="2" value="${String(v).padStart(2,'0')}" data-i="${idx}" data-field="${field}" data-part="${kind}">
+    <button class="step-btn" data-i="${idx}" data-field="${field}" data-part="${kind}" data-delta="-1">▼</button>
+  </div>`;
+  return `<div class="time-stepper">${unit('h',h)}<span class="step-colon">:</span>${unit('m',m)}</div>`;
+}
+function renderRules(){
+  const box = document.getElementById('rules');
+  box.innerHTML = '';
+  rules.forEach((r,i)=>{
+    const el = document.createElement('div'); el.className='sched';
+    const days = DAY.map((d,k)=>`<button class="day ${r.days.includes(k)?'sel':''}" data-i="${i}" data-d="${k}">${d}</button>`).join('');
+    el.innerHTML = `
+      <div class="row between" style="margin-bottom:10px">
+        <div class="row">
+          <label class="switch"><input type="checkbox" ${r.enabled?'checked':''} data-en="${i}"><span class="slider"></span></label>
+          <b>规则 ${i+1}</b>
+        </div>
+        <button class="btn mini warn" data-del="${i}">删除</button>
+      </div>
+      <div class="row">
+        <div><div style="color:var(--sub);font-size:12px;margin-bottom:4px">重复</div><div class="days">${days}</div></div>
+        <div style="margin-left:14px"><div style="color:var(--sub);font-size:12px;margin-bottom:4px">关闭时刻</div>
+          ${timeStepperHTML(r.off, i, 'off')}</div>
+        <div style="margin-left:14px"><div style="color:var(--sub);font-size:12px;margin-bottom:4px">开启时刻</div>
+          ${timeStepperHTML(r.on, i, 'on')}</div>
+      </div>`;
+    box.appendChild(el);
+  });
+  const s = document.getElementById('schedEnable');
+  const any = rules.some(r=>r.enabled);
+  s.checked = powerOn && any && document.getElementById('schedPill').dataset.on === '1';
+  if (powerOn) s.removeAttribute('disabled');
+  else s.setAttribute('disabled','disabled');
+  box.style.opacity = s.checked ? '1' : '.45';
+  box.style.pointerEvents = s.checked ? '' : 'none';
+  const p = document.getElementById('schedPill');
+  p.className = 'pill ' + (s.checked?'on':'off');
+  p.innerHTML = '<span class="dot"></span>' + (s.checked?'已启用':'已停用');
+}
+document.getElementById('rules').addEventListener('click',e=>{
+  const b = e.target.closest('button');
+  if(!b) return;
+  if(b.dataset.d!==undefined){
+    const i=+b.dataset.i, d=+b.dataset.d, arr=rules[i].days;
+    const k=arr.indexOf(d); k>=0?arr.splice(k,1):arr.push(d);
+    b.classList.toggle('sel'); toast('已暂存周历（预览）');
+  }
+  if(b.dataset.del!==undefined){ rules.splice(+b.dataset.del,1); renderRules(); toast('已删除规则（预览）'); }
+  if(b.dataset.field!==undefined){
+    const i=+b.dataset.i, field=b.dataset.field, part=b.dataset.part, delta=+b.dataset.delta;
+    const p=rules[i][field].split(':');
+    let h=parseInt(p[0],10)||0, m=parseInt(p[1],10)||0;
+    if(part==='h') h=(h+delta+24)%24; else m=(m+delta+60)%60;
+    rules[i][field]=String(h).padStart(2,'0')+':'+String(m).padStart(2,'0');
+    renderRules(); toast('已暂存定时（预览）');
+  }
+});
+document.getElementById('rules').addEventListener('change',e=>{
+  const t=e.target;
+  if(t.dataset.en!==undefined) rules[+t.dataset.en].enabled=t.checked;
+  if(t.dataset.part!==undefined){
+    const i=+t.dataset.i, field=t.dataset.field, part=t.dataset.part;
+    const v=parseInt(t.value,10), max=part==='h'?23:59;
+    if(isNaN(v)||v<0||v>max){
+      toast(part==='h'?'小时请输入 00-23':'分钟请输入 00-59'); renderRules(); return;
+    }
+    const p=rules[i][field].split(':');
+    let h=parseInt(p[0],10)||0, m=parseInt(p[1],10)||0;
+    if(part==='h') h=v; else m=v;
+    rules[i][field]=String(h).padStart(2,'0')+':'+String(m).padStart(2,'0');
+  }
+  renderRules(); toast('已暂存定时（预览）');
+});
+document.getElementById('btnAdd').onclick=()=>{
+  rules.push({enabled:true,days:[1,2,3,4,5],off:'23:00',on:'07:00'});
+  renderRules(); toast('已添加规则（预览）');
+};
+document.getElementById('schedEnable').onchange=e=>{
+  document.getElementById('schedPill').dataset.on = e.target.checked?'1':'0';
+  renderRules(); toast(e.target.checked?'定时已启用（预览）':'定时已停用（预览）');
+};
+document.getElementById('schedPill').dataset.on='1';
+document.getElementById('pwToggle').onchange=e=>{
+  powerOn=e.target.checked; renderPower(); renderRules();
+  toast(powerOn?'已开启 Wi-Fi（预览）':'已深度关闭 Wi-Fi（预览）');
+};
+document.getElementById('btnSync').onclick=()=>{
+  const now=Math.floor(Date.now()/1000);
+  devEpoch=now; timeSynced=true; renderTime();
+  toast('设备时间已同步为浏览器时间（预览）');
+};
+document.getElementById('nonDfsEnable').onchange=e=>{
+  const on=e.target.checked;
+  const p=document.getElementById('nonDfsPill');
+  p.className='pill '+(on?'on':'off');
+  p.innerHTML='<span class="dot"></span>'+(on?'已启用':'已停用');
+  document.getElementById('nonDfsText').textContent=on
+    ? '启用 149 / EHT80（非 DFS，开关秒起）'
+    : '停用：使用原 36 / EHT160（含 DFS，可能需等 60 秒雷达检测）';
+  const cur=document.getElementById('nonDfsCur');
+  cur.textContent=on?'信道 149 · EHT80 · 非 DFS':'信道 36 · EHT160 · 含 DFS';
+  cur.style.color=on?'var(--ok)':'var(--sub)';
+  toast(on?'已启用 5G 非 DFS（预览）':'已恢复 5G 原配置（预览）');
+};
+renderPower(); renderTime(); renderRules();
+setInterval(renderTime,1000);
+</script>
+</body>
+</html>

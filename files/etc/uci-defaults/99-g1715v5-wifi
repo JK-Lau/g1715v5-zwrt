@@ -1,0 +1,15 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# G1715V5: switch 5G radio to non-DFS 149 / EHT80 so Wi-Fi power on/off
+# does not incur the 60-second DFS CAC wait. Runs once on first boot.
+
+[ -f /etc/config/wireless ] || exit 0
+[ "$(uci -q get wireless.radio1.band)" = "5g" ] || exit 0
+uci -q set wireless.radio1.channel=149
+uci -q set wireless.radio1.htmode=EHT80
+uci -q commit wireless
+uci -q set wifipower.main.non_dfs='1'
+uci -q commit wifipower
+/etc/init.d/wifipower enable >/dev/null 2>&1 || true
+/etc/init.d/wifipower start >/dev/null 2>&1 || true
+exit 0

@@ -97,6 +97,14 @@ jobs:
           sed -i "s/option ge_ports '4'/option ge_ports '2'/" \
              zwrt/package/zte/zte-pon-tools/files/pon.config
           grep -Fq "option ge_ports '2'" zwrt/package/zte/zte-pon-tools/files/pon.config
+          # G1715V5 Wi-Fi deep power switch, weekly scheduler and LuCI UI
+          cp -r files/. zwrt/files/
+          chmod +x zwrt/files/usr/bin/wifi-power \
+                   zwrt/files/usr/libexec/wifipower-sched \
+                   zwrt/files/etc/init.d/wifipower \
+                   zwrt/files/etc/uci-defaults/99-g1715v5-wifi
+          test -f zwrt/files/usr/share/rpcd/ucode/luci.wifi-power
+          test -f zwrt/files/www/luci-static/resources/view/network/wifi-power.js
           cd zwrt
           printf 'CONFIG_GOLANG_EXTERNAL_BOOTSTRAP_ROOT="%s"\n' "$(go env GOROOT)" >> .config.seed
           grep -n 'cmcc_g1715v5' target/linux/zte/image/boards/community/cmcc_g1715v5.mk

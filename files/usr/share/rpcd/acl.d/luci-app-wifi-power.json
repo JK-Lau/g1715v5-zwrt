@@ -1,0 +1,32 @@
+{
+	"luci-app-wifi-power": {
+		"description": "G1715V5 Wi-Fi deep power switch, weekly schedule and browser time sync",
+		"read": {
+			"uci": [
+				"wifipower",
+				"wireless"
+			],
+			"ubus": {
+				"luci.wifi-power": [
+					"status"
+				]
+			}
+		},
+		"write": {
+			"uci": [
+				"wifipower",
+				"wireless"
+			],
+			"ubus": {
+				"luci.wifi-power": [
+					"set_power",
+					"sync_time",
+					"set_global",
+					"set_rule",
+					"delete_rule",
+					"set_non_dfs"
+				]
+			}
+		}
+	}
+}
