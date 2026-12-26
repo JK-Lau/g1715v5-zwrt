@@ -91,6 +91,12 @@ jobs:
           cp target/linux/zte/image/boards/community/cmcc_g1715v5.mk \
              zwrt/target/linux/zte/image/boards/community/
           cp configs/cmcc-g1715v5.defconfig zwrt/.config.seed
+          # G1715V5 has only 2 physical GE ports (2.5G lan1 + 1G lan2).
+          # Align the OMCI Circuit Pack / PPTP Ethernet UNI count with the
+          # board so the OLT does not provision two non-existent UNIs.
+          sed -i "s/option ge_ports '4'/option ge_ports '2'/" \
+             zwrt/package/zte/zte-pon-tools/files/pon.config
+          grep -Fq "option ge_ports '2'" zwrt/package/zte/zte-pon-tools/files/pon.config
           cd zwrt
           printf 'CONFIG_GOLANG_EXTERNAL_BOOTSTRAP_ROOT="%s"\n' "$(go env GOROOT)" >> .config.seed
           grep -n 'cmcc_g1715v5' target/linux/zte/image/boards/community/cmcc_g1715v5.mk
