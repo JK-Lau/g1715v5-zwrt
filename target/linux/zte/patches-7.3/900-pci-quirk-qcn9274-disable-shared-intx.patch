@@ -1,0 +1,37 @@
+From: ZTE/CMCC G1715V5 adaptation <g1715v5@example.invalid>
+Subject: [PATCH] PCI: quirk: extend zte disable-shared-intx to QCN9274 (17cb:1109)
+
+On G1715V5, ath12k unbind (ath12k_pci_power_down -> pci_disable_msi ->
+pci_intx) asserts the root port legacy INTx, causing a level IRQ storm on
+shared IRQ 30 (pcie_pme_irq / aer_irq / pcie_bwnotif_irq all return
+IRQ_NONE) and "irq 30: nobody cared / Disabling IRQ #30".
+
+Upstream 242-pci-zx279133-pcie.patch already provides quirk_mt7916_disable_intx
+which suppresses native PME/AER/bw notification and forces PCI_COMMAND_INTX_DISABLE
+when the PCIe host node opts in via "zte,mt7916-disable-intx". Extend the same
+opt-in quirk to QCN9274 (17cb:1109) using the generic property
+"zte,disable-shared-intx", so G1715V5 avoids losing the shared root-port IRQ
+on Wi-Fi deep power off.
+
+--- a/drivers/pci/quirks.c
++++ b/drivers/pci/quirks.c
+@@ -1384,7 +1384,9 @@ static void quirk_mt7916_disable_intx(st
+ 	np = dev_of_node(&host->dev);
+ 	if (!np && host->dev.parent)
+ 		np = dev_of_node(host->dev.parent);
+-	if (!np || !of_property_read_bool(np, "zte,mt7916-disable-intx"))
++	if (!np ||
++	    (!of_property_read_bool(np, "zte,mt7916-disable-intx") &&
++	     !of_property_read_bool(np, "zte,disable-shared-intx")))
+ 		return;
+ 
+ 	root->no_bw_notif = 1;
+@@ -1401,6 +1403,8 @@ static void quirk_mt7916_disable_intx(st
+ }
+ DECLARE_PCI_FIXUP_HEADER(PCI_VENDOR_ID_MEDIATEK, 0x7906,
+ 			 quirk_mt7916_disable_intx);
++DECLARE_PCI_FIXUP_HEADER(0x17cb, 0x1109,
++			 quirk_mt7916_disable_intx);
+ 
+ /*
+  * Common misconfiguration of the MediaGX/Geode PCI master that will reduce

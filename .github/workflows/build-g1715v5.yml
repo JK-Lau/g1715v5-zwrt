@@ -97,6 +97,11 @@ jobs:
           sed -i "s/option ge_ports '4'/option ge_ports '2'/" \
              zwrt/package/zte/zte-pon-tools/files/pon.config
           grep -Fq "option ge_ports '2'" zwrt/package/zte/zte-pon-tools/files/pon.config
+          # QCN9274 shared-IRQ quirk: suppress native AER/PME/bw notification
+          # on shared IRQ 30 and force PCI_COMMAND_INTX_DISABLE on unbind.
+          cp target/linux/zte/patches-7.3/900-pci-quirk-qcn9274-disable-shared-intx.patch \
+             zwrt/target/linux/zte/patches-7.3/
+          test -f zwrt/target/linux/zte/patches-7.3/900-pci-quirk-qcn9274-disable-shared-intx.patch
           # G1715V5 Wi-Fi deep power switch, weekly scheduler and LuCI UI
           cp -r files/. zwrt/files/
           chmod +x zwrt/files/usr/bin/wifi-power \
@@ -107,6 +112,7 @@ jobs:
           test -f zwrt/files/usr/share/rpcd/ucode/luci.wifi-power
           test -f zwrt/files/www/luci-static/resources/view/network/wifi-power.js
           test -f zwrt/files/www/luci-static/resources/view/network/wifi-power-v24.js
+          test -f zwrt/files/lib/upgrade/zz-g1715v5-board-name.sh
           cd zwrt
           printf 'CONFIG_GOLANG_EXTERNAL_BOOTSTRAP_ROOT="%s"\n' "$(go env GOROOT)" >> .config.seed
           grep -n 'cmcc_g1715v5' target/linux/zte/image/boards/community/cmcc_g1715v5.mk

@@ -268,6 +268,12 @@
 		     <0x02000000 0x0 0x19200000 0x0 0x19200000 0x0 0x10000>;
 	pinctrl-names = "default";
 	pinctrl-0 = <&pcie0_pins>;
+	/* Opt in to quirk_mt7916_disable_intx (extended to QCN9274 17cb:1109):
+	 * suppress native AER/PME/bw notification on shared IRQ 30 and force
+	 * PCI_COMMAND_INTX_DISABLE, avoiding "irq 30: nobody cared" on
+	 * ath12k unbind (wifi-power off).
+	 */
+	zte,disable-shared-intx;
 	status = "okay";
 
 	pcie@0,0 {
