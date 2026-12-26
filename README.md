@@ -2,7 +2,7 @@
 
 ZX279133 / GN25L95 GPON ONU 的 ZWRT/OpenWrt Linux 侧适配：设备树、板级 profile、defconfig、Wi-Fi 节能管理与 LuCI 页面。
 
-配套引导层仓库 [`JK-Lau/g1715v5-uboot-build`](https://github.com/JK-Lau/g1715v5-uboot-build)。经核对**原厂 U-Boot 可直接 chainload 本仓库 FIT，Linux 侧无需重编 U-Boot**。
+配套引导层仓库 [`JK-Lau/g1715v5-uboot-build`](https://github.com/JK-Lau/g1715v5-uboot-build)。原厂 U-Boot 可直接 chainload 本仓库 FIT；实机已将 ZWRT U-Boot 更新至 `v2026.12.27`（`2026.10-gba32ab61bc5a-dirty`，Slot A/B 双槽），原厂 Stage-1/2 + `zxboot` 仍保留作兜底。
 
 ## 1. 硬件基线（实机只读核验）
 
@@ -46,7 +46,7 @@ ZX279133 / GN25L95 GPON ONU 的 ZWRT/OpenWrt Linux 侧适配：设备树、板�
 - **固件编译**：`build-g1715v5.yml` 手动触发，pin `fxfall/ZWRT@f12059a`，注入 DTS/profile/defconfig/`files/` 与 `ge_ports '2'`；产物含 `initramfs.itb`（内存试跑）、`sysupgrade.bin`、`SHA256SUMS.txt`。
 - **流程**：先全量备份整片 `mtd0` 并校验 SHA256（`/tmp` 仅 15 MiB，勿 `dd > /tmp/xxx`）→ TFTP 加载 `initramfs.itb` 到 `0x81000000` 内存试跑（零 flash 写入）→ `sysupgrade -v -n` 持久化。
 - **救援**：TTL `ttyAMA0,115200n8`（3.3V）；ZWRT U-Boot 启动头 5 秒监听 UDP `:37541`，发 `UBOOT:ABORT` 进 Web Failsafe。
-- **sysupgrade 板名归一化**：镜像内 CONTROL 为 `sysupgrade-cmcc_g1715v5/`，而 `board_name` 为 `zte,g1715v5`；`files/lib/upgrade/zz-g1715v5-board-name.sh` 借 `include /lib/upgrade` 的字母序覆写 `zte_board_name()`，已实机验证 `valid=true`。**待重编生效**；已发布的 `v2026.12.26` 需临时在 `/lib/upgrade/platform.sh` 末尾追加同名函数。
+- **sysupgrade 板名归一化**：镜像内 CONTROL 为 `sysupgrade-cmcc_g1715v5/`，而 `board_name` 为 `zte,g1715v5`；`files/lib/upgrade/zz-g1715v5-board-name.sh` 借 `include /lib/upgrade` 的字母序覆写 `zte_board_name()`，已在 `v2026.12.27` 实机验证并持久化生效（`valid=true`）。
 
 ## 5. 仓库结构
 
@@ -54,18 +54,17 @@ ZX279133 / GN25L95 GPON ONU 的 ZWRT/OpenWrt Linux 侧适配：设备树、板�
 |---|---|
 | `target/linux/zte/files/.../zx279133-cmcc-g1715v5.dts` | Linux DTS，零 `[TBD]` |
 | `target/linux/zte/image/boards/community/cmcc_g1715v5.mk`、`configs/cmcc-g1715v5.defconfig` | 板级 profile 与单板 defconfig |
-| `target/linux/zte/patches-7.3/900-pci-quirk-qcn9274-disable-shared-intx.patch` | QCN9274 共享 IRQ quirk（本地备好，待推送验证） |
+| `target/linux/zte/patches-7.3/900-pci-quirk-qcn9274-disable-shared-intx.patch` | QCN9274 共享 IRQ quirk（已实机验证消除 IRQ30） |
 | `files/` | Wi-Fi 节能、RPC/LuCI、sysupgrade 板名归一化 overlay |
-| `docs/g1715v5_GpioInfoTbl.txt`、`tools/gpio_tbl_dump*` | 原厂 22 条 GPIO 表与导出工具（`/dev/ledkey_m` ioctl `0xb1`） |
+| `docs/g1715v5_GpioInfoTbl.txt`、`docs/release-notes-v2026.12.27.md`、`tools/gpio_tbl_dump*` | 原厂 22 条 GPIO 表、实机部署与验证记录、GPIO 导出工具（`/dev/ledkey_m` ioctl `0xb1`） |
 | `.github/workflows/` | `dts-check.yml` 与 `build-g1715v5.yml` |
 
 ## 6. 验证状态与已知边界
 
-**已持久化刷入**：`v2026.12.26` 的 `sysupgrade.bin` 经 `sysupgrade -v -n` 写入 `mtd6 kernel` + `mtd7 ubi` 并从 flash 启动。Kernel 7.3.10，squashfs root + UBIFS overlay，无 panic / oops / deferred probe；LAN2 1G、GPON O1、双 AP、`radio1=149/EHT80`、新版中文页面与 Wi-Fi 深度 `off → on` 闭环均通过；此前 RAM 验证另覆盖 LAN1 2.5G、WPS/PON/LOS LED 与 BOSA DDM。
+**已持久化刷入并实机验证**：`v2026.12.27`（`ded6b92`，`sysupgrade.bin` SHA256 `221dc75a…`）经 `sysupgrade -v -n` 写入 `mtd6 kernel` + `mtd7 ubi` 并从 flash 启动；引导层已通过 ZWRT U-Boot Failsafe 双槽更新至 `v2026.12.27`（上游 `ba32ab61`）。Kernel 7.3.10，squashfs root + UBIFS overlay，无 panic / oops / deferred probe；LAN1 2.5G、LAN2 1G、GPON O1、双 AP、`radio1=149/EHT80`、新版中文页面与 Wi-Fi 深度 `off → on` 闭环均通过；RAM 阶段另覆盖 WPS/PON/LOS LED 与 BOSA DDM。IRQ30 共享中断经 `900-pci-quirk-qcn9274-disable-shared-intx.patch` + DTS `zte,disable-shared-intx` 修复，`/proc/interrupts` 不再注册该中断，深度开关全程无 `nobody cared`。详见 `docs/release-notes-v2026.12.27.md`。
 
 **已知告警与边界**：
-- `WOE stock REO8 start failed -16`、启动期 `hold=-110`：非致命，不影响 WOE/Wi-Fi。
-- `irq 30: nobody cared / Disabling IRQ #30`：ath12k 深度关闭 `pci_disable_msi → pci_intx` 时触发 ZTE 根端口 `1cf2:2205` 共享 IRQ storm（`pcie_pme_irq`/`aer_irq`/`pcie_bwnotif_irq` 均未认领），随后 `bind + wifi up` 可完整恢复双 AP；AER 屏蔽 A/B 验证无效。内核层修复已本地备好（复用上游 `quirk_mt7916_disable_intx`，新增 `17cb:1109` fixup 与 DTS `zte,disable-shared-intx`，补丁经 `-F0` 与 `git apply --check` 校验 0 offset / 0 fuzz），待推送重编验证。
+- `WOE stock REO8 start failed -16`、启动期 `hold=-110`、`invalid OTP board id 0x0`：非致命，不影响 WOE/Wi-Fi。
 - PON TX 实际发光功率标定待确认（需光功率计与 OLT 配置）。
 
 ## 7. 许可
