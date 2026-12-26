@@ -159,12 +159,13 @@
  *   RX_OP_SD      = gpio33 (gpio2.1, active-high),
  *   BOB_POWER_CTRL= gpio4  (active-high).
  * F7615TV3 uses gpio0.9/gpio0.10 for pon_i2c and gpio2.2 for txp-gpios;
- * those pads differ from G1715V5, so keep pon_i2c / txp-gpios deferred until
- * an optical power meter or TTL check confirms BOSA I2C pins and TX polarity
- * (wrong BEN pad can leave TX dark or rogue).
+ * those pads differ from G1715V5. The inherited &pon_i2c (i2c-gpio on
+ * gpio0.7/gpio0.8 = p0-6/p0-7) is the GN25L95 BOSA management bus and is
+ * enabled below; txp-gpios stays deferred until a power meter confirms
+ * TX polarity (wrong BEN pad can leave TX dark or rogue).
  */
 &pon_i2c {
-	status = "disabled";
+	status = "okay";
 };
 
 &mdio0 {
@@ -222,8 +223,17 @@
 	/* Stock global GPIOs (16 lines/bank): PON_BEN=gpio31 (gpio1.15, H),
 	 * RX_OP_SD=gpio33 (gpio2.1, H), OP_TXPOWER_ON=gpio6 (gpio0.6, H),
 	 * BOB_POWER_CTRL=gpio4 (gpio0.4, H).
-	 * txp-gpios / opsd-gpios are omitted until optical TX polarity and
-	 * BOSA I2C pads are verified with a power meter on hardware. */
+	 * txp-gpios / opsd-gpios are omitted until optical TX polarity is
+	 * verified with a power meter on hardware.
+	 *
+	 * G1715V5 is GPON-only (GN25L95 Combo GPON BOSA). Bind the BOSA I2C
+	 * bus here so the PON driver selects the GPON SerDes profile and
+	 * zte-pond / zte-pon-calibrate find the bus for GN25L95 DDM and
+	 * bob_GN25L95_gpon.bin calibration (otherwise the stack defaults to
+	 * XG-PON and reports "I2C Bus: unavailable"). */
+	zte,pri-i2c = <&pon_i2c>;
+	zte,gpon-i2c = <&pon_i2c>;
+	zte,gpon-serdes-a0 = <0x55555555>;
 };
 
 &pcie0 {
