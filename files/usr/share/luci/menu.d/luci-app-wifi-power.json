@@ -4,7 +4,7 @@
 		"order": 16,
 		"action": {
 			"type": "view",
-			"path": "network/wifi-power"
+			"path": "network/wifi-power-v24"
 		},
 		"depends": {
 			"acl": [ "luci-app-wifi-power" ],

@@ -1,0 +1,18 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# G1715V5: enforce non-DFS 5 GHz channel after upstream 09-zte-ath12k-mac
+# re-seeds /etc/config/wireless via "/sbin/wifi config" on PCI device add.
+# Runs before 10-wifi-detect so the first wireless bring-up uses this channel.
+
+[ "$ACTION" = "add" ] || exit 0
+[ "$(uci -q get wifipower.main.non_dfs)" = "1" ] || exit 0
+[ "$(uci -q get wireless.radio1.band)" = "5g" ] || exit 0
+
+ch="$(uci -q get wireless.radio1.channel)"
+mode="$(uci -q get wireless.radio1.htmode)"
+[ "$ch" = "149" ] && [ "$mode" = "EHT80" ] && exit 0
+
+uci -q set wireless.radio1.channel=149
+uci -q set wireless.radio1.htmode=EHT80
+uci -q commit wireless
+exit 0

@@ -100,21 +100,22 @@ gh workflow run dts-check.yml
 
 `files/` 下的 overlay 提供一套面向节能省电的无线电源管理，入口为 LuCI「网络 → 无线电源与定时」：
 
-- **深度关闭**：`wifi down` + `ath12k_pci unbind`，卸载固件与 WOE DMA 池，PCIe 端点进入低功耗（相比 `pci remove/rescan` 避免了 `irq 30: nobody cared`）；开启走 `bind + wifi up`，双 AP 秒起。
+- **深度关闭**：`wifi down` + `ath12k_pci unbind`，卸载固件与 WOE DMA 池，PCIe 端点进入低功耗（相比 `pci remove/rescan` 更温和）；开启走 `bind + wifi up`，双 AP 秒起。
 - **即时生效**：所有开关与定时设置提交后立即生效，无需「保存 / 应用」。
 - **周历定时**：crond 每分钟执行 `/usr/libexec/wifipower-sched`，按星期 + 关闭/开启时刻自动深度关/开；30 秒防抖避免并发抖动；主开关关闭时定时开关强制停用且不可修改。
 - **区分手动与定时关闭**：`/tmp/wifi-power.sched-off` 标记由调度器写入，页面据此区分「手动关闭（定时同步停用）」与「定时自动关闭（定时保持启用可编辑，并提示预计开启时刻）」。
 - **状态自动刷新**：页面每 8 秒轮询，仅在状态变化时重绘，且编辑输入框时不打断。
-- **校时与 5G 选项**：本机无 RTC/NTP，打开页面自动用浏览器时间校准；5G 可切换「149 / EHT80 非 DFS（秒起）」与原「36 / EHT160（含 DFS，可能需等 60 秒 CAC）」。
+- **校时与 5G 选项**：本机无 RTC/NTP，打开页面自动用浏览器时间校准；5G 可切换「149 / EHT80 非 DFS（秒起）」与原「36 / EHT160（含 DFS，可能需等 60 秒 CAC）」；`99-g1715v5-non-dfs` hotplug 在上游 `09-zte-ath12k-mac` 重生成无线配置后按 `non_dfs` 标志兜底，防止首次启动被覆盖。
 
 | 文件 | 作用 |
 |---|---|
 | `files/usr/bin/wifi-power` | 深度开关与状态查询（`<on\|off\|status\|sync-time EPOCH>`） |
 | `files/usr/libexec/wifipower-sched` | 每分钟调度器，写/清 `sched-off` 标记 |
 | `files/etc/init.d/wifipower` / `files/etc/uci-defaults/99-g1715v5-wifi` | crontab 注册与首次启动 5G 非 DFS 同步 |
+| `files/etc/hotplug.d/ieee80211/99-g1715v5-non-dfs` | 上游 `09-zte-ath12k-mac` 之后按 `non_dfs` 兜底 5G 信道 |
 | `files/etc/config/wifipower` | 总开关、周历规则与 `non_dfs` 标志 |
 | `files/usr/share/rpcd/ucode/luci.wifi-power` + `acl.d/luci-app-wifi-power.json` | ubus RPC 后端与权限 |
-| `files/usr/share/luci/menu.d/luci-app-wifi-power.json` + `www/.../wifi-power.js` | 中文菜单与 LuCI 视图 |
+| `files/usr/share/luci/menu.d/luci-app-wifi-power.json` + `www/.../wifi-power-v24.js` | 中文菜单与 LuCI 视图（独立版本号避免 uhttpd 静态缓存命中旧界面） |
 | `preview/wifi-power-preview.html` | 独立静态交互预览 |
 
 ---
@@ -126,7 +127,8 @@ gh workflow run dts-check.yml
 启动日志中仍可见的非致命提示：
 - `ubi0 attach mtd7 -22`：原厂 OSGI 残留元数据，刷入正式 UBI 后消失；
 - 启动期 `hold=-110`：PHY_HOLD 状态位诊断打印，非 SerDes 写失败；
-- `WOE stock REO8 start failed -16`：OMCI 启动期告警，不影响 WOE 与 Wi-Fi。
+- `WOE stock REO8 start failed -16`：OMCI 启动期告警，不影响 WOE 与 Wi-Fi；
+- 冷启动后首次执行深度关闭时 `irq 30: nobody cared / Disabling IRQ #30` 与 `pcieport AER RxErr`：PCIe 根端口 correctable 错误中断风暴，随后 `bind + wifi up` 可完整恢复双 AP，属已知待优化项。
 
 证据来源：
 - **实机只读探测**：`/proc` / `/sys` / 原厂 env / OEM 分区镜像 / BusyBox 工具；TTL 抓到完整原厂启动链。
